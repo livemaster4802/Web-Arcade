@@ -73,6 +73,9 @@ class CarRepairTycoonGame {
       yaw: Math.PI,
       targetYaw: Math.PI,
       grounded: true,
+      radius: 0.62,
+      height: 3.85,
+      ridingCollider: null,
       walkSpeed: 12.5,
       sprintMult: 1.38,
       jumpForce: 15.0,
@@ -120,6 +123,9 @@ class CarRepairTycoonGame {
     this.keys = {};
     this.bays = [];
     this.workers = [];
+    this.staticColliders = [];
+    this.dynamicColliders = [];
+    this._tmpBox3 = new THREE.Box3();
     this.kioskMeshes = [];
     this.interactivePartMeshes = [];
     this.raycastTargets = [];
@@ -472,6 +478,29 @@ class CarRepairTycoonGame {
     });
   }
 
+  _addStaticCollidersFrom(root, skipNames = null) {
+    root.updateMatrixWorld(true);
+    root.traverse((child) => {
+      if (!child.isMesh) return;
+      if (skipNames && skipNames.has(child.name)) return;
+      this._tmpBox3.setFromObject(child);
+      if (this._tmpBox3.isEmpty()) return;
+      this.staticColliders.push({
+        minX: this._tmpBox3.min.x,
+        maxX: this._tmpBox3.max.x,
+        minY: this._tmpBox3.min.y,
+        maxY: this._tmpBox3.max.y,
+        minZ: this._tmpBox3.min.z,
+        maxZ: this._tmpBox3.max.z,
+        dx: 0,
+        dy: 0,
+        dz: 0,
+        active: true,
+        tag: child.name || 'static'
+      });
+    });
+  }
+
   _buildGarageEnvironment() {
     const garageGLB = this.resources.cloneGLB('garage.glb');
     if (garageGLB) {
@@ -513,6 +542,8 @@ class CarRepairTycoonGame {
       });
       this.scene.add(garageGLB);
       this._freezeStatic(garageGLB);
+      // Register solid colliders for every garage structure mesh (walls, trim, beams, tool chests, all 6 lift posts)
+      this._addStaticCollidersFrom(garageGLB, new Set(['GarageFloor']));
     } else {
       const floor = new THREE.Mesh(
         new THREE.BoxGeometry(46, 1, 34),
@@ -522,6 +553,12 @@ class CarRepairTycoonGame {
       floor.receiveShadow = true;
       this.scene.add(floor);
       this._freezeStatic(floor);
+      // Fallback perimeter walls
+      this.staticColliders.push(
+        { minX: -26, maxX: 20, minY: 0, maxY: 7.5, minZ: -19, maxZ: -18, dx: 0, dy: 0, dz: 0, active: true, tag: 'BackWall' },
+        { minX: -26, maxX: -25, minY: 0, maxY: 7.5, minZ: -19, maxZ: 15, dx: 0, dy: 0, dz: 0, active: true, tag: 'LeftWall' },
+        { minX: 19, maxX: 20, minY: 0, maxY: 7.5, minZ: -19, maxZ: 15, dx: 0, dy: 0, dz: 0, active: true, tag: 'RightWall' }
+      );
     }
 
     // Crisp Garage Sign Board
@@ -558,6 +595,7 @@ class CarRepairTycoonGame {
     signBoard.position.set(-2, 5.5, -17.8);
     this.scene.add(signBoard);
     this._freezeStatic(signBoard);
+    this._addStaticCollidersFrom(signBoard);
   }
 
   _createFlippedFaceTexture(faceId) {
@@ -811,11 +849,19 @@ class CarRepairTycoonGame {
       const beacon = new THREE.Mesh(beaconGeo, beaconMat);
       beacon.position.set(0, 5.2, -3.2);
       group.add(beacon);
+      this._addStaticCollidersFrom(beacon);
 
       const unlocked =
         idx === 0 ||
         (idx === 1 && this.state.upgrades.unlock_bay2 > 0) ||
         (idx === 2 && this.state.upgrades.unlock_bay3 > 0);
+
+      // Pre-allocate dynamic collider slots for both lift rails + car hull + car cabin
+      const makeSlot = (tag) => {
+        const slot = { minX: 0, maxX: 0, minY: 0, maxY: 0, minZ: 0, maxZ: 0, dx: 0, dy: 0, dz: 0, active: false, tag };
+        this.dynamicColliders.push(slot);
+        return slot;
+      };
 
       const bay = {
         index: idx,
@@ -827,7 +873,15 @@ class CarRepairTycoonGame {
         unlocked,
         car: null,
         state: 'empty',
-        carZ: 14
+        carZ: 14,
+        prevLiftY: 0.2,
+        prevCarZ: 14,
+        colliders: {
+          leftRail: makeSlot(`Bay${idx}_LeftRail`),
+          rightRail: makeSlot(`Bay${idx}_RightRail`),
+          carBody: makeSlot(`Bay${idx}_CarBody`),
+          carCabin: makeSlot(`Bay${idx}_CarCabin`)
+        }
       };
       this.bays.push(bay);
 
@@ -837,6 +891,7 @@ class CarRepairTycoonGame {
         beaconMat.color.setHex(0x334155);
       }
     });
+    this._syncDynamicColliders();
   }
 
   _updateBayBeacon(bay) {
@@ -915,9 +970,25 @@ class CarRepairTycoonGame {
       partMeshes.push(fallbackBox);
     }
 
-    // Cache local Z positions relative to car center once at spawn
+    // Cache local Z positions & exact multi-tier collision bounds (lower hull + upper cabin) once at spawn
     carModel.position.set(0, 0, 0);
     carModel.updateMatrixWorld(true);
+    const bodyBox = new THREE.Box3();
+    const cabinBox = new THREE.Box3();
+    const partBox = new THREE.Box3();
+    carModel.traverse((child) => {
+      if (!child.isMesh) return;
+      partBox.setFromObject(child);
+      if (child.name === 'Cabin' || child.name === 'Spoiler') {
+        cabinBox.union(partBox);
+      } else {
+        bodyBox.union(partBox);
+      }
+    });
+    if (bodyBox.isEmpty()) {
+      bodyBox.set(new THREE.Vector3(-1.25, 0, -2.35), new THREE.Vector3(1.25, 1.25, 2.35));
+    }
+
     partMeshes.forEach((pm) => {
       if (partLocalZ[pm.userData.partId] === undefined) {
         pm.getWorldPosition(this._v1);
@@ -935,14 +1006,26 @@ class CarRepairTycoonGame {
       parts,
       partMeshes,
       partLocalZ,
+      bodyBounds: {
+        minX: bodyBox.min.x, maxX: bodyBox.max.x,
+        minY: bodyBox.min.y, maxY: bodyBox.max.y,
+        minZ: bodyBox.min.z, maxZ: bodyBox.max.z
+      },
+      cabinBounds: cabinBox.isEmpty() ? null : {
+        minX: cabinBox.min.x, maxX: cabinBox.max.x,
+        minY: cabinBox.min.y, maxY: cabinBox.max.y,
+        minZ: cabinBox.min.z, maxZ: cabinBox.max.z
+      },
       hitBounce: 0
     };
 
     bay.carZ = 14;
+    bay.prevCarZ = 14;
     carModel.position.z = bay.carZ;
     bay.lift.add(carModel);
     bay.state = 'entering';
     this._updateBayBeacon(bay);
+    this._syncDynamicColliders();
     this._rebuildInteractiveParts();
   }
 
@@ -1026,6 +1109,8 @@ class CarRepairTycoonGame {
     group.rotation.y = Math.PI / 2;
     this.scene.add(group);
     this._freezeStatic(group);
+    // Register solid colliders for every upgrade terminal part (base, trim, stand, screen)
+    this._addStaticCollidersFrom(group);
 
     // Subtle ground interaction ring in front of the upgrade terminal
     const ringMat = new THREE.MeshBasicMaterial({
@@ -1374,7 +1459,8 @@ class CarRepairTycoonGame {
         const bay = this.bays[w.task.bayIndex];
         const wz = this._workerPartWorldZ(bay, w.task.partId);
         const rawZ = wz + ((w.index % 3) - 1) * 0.55;
-        gx = bay.xPos + w.side * 2.6;
+        // Stand cleanly outside lift posts (posts sit at bay.xPos ± 2.1, outer edge ± 2.34)
+        gx = bay.xPos + w.side * 2.95;
         gz = Math.max(bay.zPos - 2.5, Math.min(bay.zPos + 2.5, rawZ));
         focusX = bay.xPos;
         hasFocus = true;
@@ -1401,7 +1487,7 @@ class CarRepairTycoonGame {
         const dz = wp.z - w.pos.z;
         const dist = Math.hypot(dx, dz);
         const isFinal = w.path.length === 1;
-        if (dist < (isFinal ? 0.12 : 0.55)) {
+        if (dist < (isFinal ? 0.14 : 0.55)) {
           w.path.shift();
         } else {
           const slow = isFinal ? Math.min(1, 0.2 + dist / 2.2) : 1;
@@ -1411,7 +1497,7 @@ class CarRepairTycoonGame {
       }
 
       // Separation
-      const sepR = 1.5;
+      const sepR = 1.45;
       for (let j = 0; j < count; j++) {
         if (j === i) continue;
         const sx = w.pos.x - this.workers[j].pos.x;
@@ -1436,13 +1522,14 @@ class CarRepairTycoonGame {
 
       w.vel.x += (desiredX - w.vel.x) * blend;
       w.vel.z += (desiredZ - w.vel.z) * blend;
-      w.pos.x = Math.max(-23, Math.min(17, w.pos.x + w.vel.x * dt));
-      w.pos.z = Math.max(-16, Math.min(13, w.pos.z + w.vel.z * dt));
+      w.pos.x += w.vel.x * dt;
+      w.pos.z += w.vel.z * dt;
+      this._resolveHorizontalObstacles(w.pos, 0.52, 3.25, 0.35);
 
       const speed = Math.hypot(w.vel.x, w.vel.z);
       const speedRatio = Math.min(1, speed / w.maxSpeed);
 
-      const atGoal = w.path.length === 0 && Math.hypot(gx - w.pos.x, gz - w.pos.z) < 0.9;
+      const atGoal = w.path.length === 0 && Math.hypot(gx - w.pos.x, gz - w.pos.z) < 1.15;
       w.working = !!w.task && atGoal && speed < 1.2;
 
       let targetYaw = w.yaw;
@@ -1596,28 +1683,220 @@ class CarRepairTycoonGame {
     }
   }
 
-  _resolveBayCollision(pos) {
-    if (pos.y > 2.6) return;
-    const R = 0.7;
+  _syncDynamicColliders() {
     for (let i = 0; i < this.bays.length; i++) {
       const b = this.bays[i];
-      if (!b.unlocked || !b.car) continue;
-      const minX = b.xPos - 1.8 - R, maxX = b.xPos + 1.8 + R;
-      const minZ = b.zPos - 2.6 - R, maxZ = b.zPos + 2.6 + R;
-      if (pos.x <= minX || pos.x >= maxX || pos.z <= minZ || pos.z >= maxZ) continue;
-      const dl = pos.x - minX, dr = maxX - pos.x, dn = pos.z - minZ, df = maxZ - pos.z;
-      const m = Math.min(dl, dr, dn, df);
-      if (m === dl) pos.x = minX;
-      else if (m === dr) pos.x = maxX;
-      else if (m === dn) pos.z = minZ;
-      else pos.z = maxZ;
+      const liftY = b.lift.position.y;
+      const dLiftY = liftY - b.prevLiftY;
+      const dCarZ = b.carZ - b.prevCarZ;
+      b.prevLiftY = liftY;
+      b.prevCarZ = b.carZ;
+
+      const lr = b.colliders.leftRail;
+      lr.minX = b.xPos - 1.55; lr.maxX = b.xPos - 1.05;
+      lr.minY = liftY - 0.08;  lr.maxY = liftY + 0.08;
+      lr.minZ = b.zPos - 2.6;  lr.maxZ = b.zPos + 2.6;
+      lr.dx = 0; lr.dy = dLiftY; lr.dz = 0;
+      lr.active = true;
+
+      const rr = b.colliders.rightRail;
+      rr.minX = b.xPos + 1.05; rr.maxX = b.xPos + 1.55;
+      rr.minY = liftY - 0.08;  rr.maxY = liftY + 0.08;
+      rr.minZ = b.zPos - 2.6;  rr.maxZ = b.zPos + 2.6;
+      rr.dx = 0; rr.dy = dLiftY; rr.dz = 0;
+      rr.active = true;
+
+      const cb = b.colliders.carBody;
+      const cc = b.colliders.carCabin;
+      if (b.unlocked && b.car) {
+        const cz = b.zPos + b.carZ;
+        const bb = b.car.bodyBounds;
+        cb.minX = b.xPos + bb.minX; cb.maxX = b.xPos + bb.maxX;
+        cb.minY = liftY + bb.minY;  cb.maxY = liftY + bb.maxY;
+        cb.minZ = cz + bb.minZ;     cb.maxZ = cz + bb.maxZ;
+        cb.dx = 0; cb.dy = dLiftY;  cb.dz = dCarZ;
+        cb.active = true;
+
+        if (b.car.cabinBounds) {
+          const kb = b.car.cabinBounds;
+          cc.minX = b.xPos + kb.minX; cc.maxX = b.xPos + kb.maxX;
+          cc.minY = liftY + kb.minY;  cc.maxY = liftY + kb.maxY;
+          cc.minZ = cz + kb.minZ;     cc.maxZ = cz + kb.maxZ;
+          cc.dx = 0; cc.dy = dLiftY;  cc.dz = dCarZ;
+          cc.active = true;
+        } else {
+          cc.active = false;
+        }
+      } else {
+        cb.active = false;
+        cc.active = false;
+      }
     }
+  }
+
+  _pushCircleOutOfBox(pos, radius, box) {
+    const cx = Math.max(box.minX, Math.min(pos.x, box.maxX));
+    const cz = Math.max(box.minZ, Math.min(pos.z, box.maxZ));
+    const dx = pos.x - cx;
+    const dz = pos.z - cz;
+    const distSq = dx * dx + dz * dz;
+    if (distSq >= radius * radius) return false;
+
+    if (distSq > 1e-8) {
+      const dist = Math.sqrt(distSq);
+      const push = radius - dist;
+      pos.x += (dx / dist) * push;
+      pos.z += (dz / dist) * push;
+    } else {
+      // Center is inside the box — push out along the shortest axis
+      const dl = pos.x - box.minX;
+      const dr = box.maxX - pos.x;
+      const dn = pos.z - box.minZ;
+      const df = box.maxZ - pos.z;
+      const m = Math.min(dl, dr, dn, df);
+      if (m === dl) pos.x = box.minX - radius;
+      else if (m === dr) pos.x = box.maxX + radius;
+      else if (m === dn) pos.z = box.minZ - radius;
+      else pos.z = box.maxZ + radius;
+    }
+    return true;
+  }
+
+  _resolveHorizontalObstacles(pos, radius, height, stepAllowance = 0.35) {
+    const minY = pos.y + stepAllowance;
+    const maxY = pos.y + height - 0.08;
+    const lists = [this.staticColliders, this.dynamicColliders];
+
+    for (let iter = 0; iter < 2; iter++) {
+      let moved = false;
+      for (let l = 0; l < lists.length; l++) {
+        const arr = lists[l];
+        for (let i = 0; i < arr.length; i++) {
+          const box = arr[i];
+          if (!box.active) continue;
+          if (maxY <= box.minY || minY >= box.maxY) continue;
+          if (this._pushCircleOutOfBox(pos, radius, box)) moved = true;
+        }
+      }
+      // Keep inside garage floor boundaries
+      if (pos.x < -25 + radius) { pos.x = -25 + radius; moved = true; }
+      if (pos.x > 19 - radius) { pos.x = 19 - radius; moved = true; }
+      if (pos.z < -18 + radius) { pos.z = -18 + radius; moved = true; }
+      if (pos.z > 15 - radius) { pos.z = 15 - radius; moved = true; }
+      if (!moved) break;
+    }
+  }
+
+  _resolvePlayerCollision(prevY) {
+    const pos = this.player.pos;
+    const vel = this.player.vel;
+    const R = this.player.radius;
+    const H = this.player.height;
+    const stepUp = 0.36;
+    const footR = R * 0.86;
+    const lists = [this.staticColliders, this.dynamicColliders];
+
+    // 1. Vertical support (landing on top of objects / stepping onto low rails) & ceiling bonk
+    let supportY = 0;
+    let supportBox = null;
+
+    for (let l = 0; l < lists.length; l++) {
+      const arr = lists[l];
+      for (let i = 0; i < arr.length; i++) {
+        const box = arr[i];
+        if (!box.active) continue;
+        const cx = Math.max(box.minX, Math.min(pos.x, box.maxX));
+        const cz = Math.max(box.minZ, Math.min(pos.z, box.maxZ));
+        const dx = pos.x - cx;
+        const dz = pos.z - cz;
+        if (dx * dx + dz * dz >= footR * footR) continue;
+
+        // Landing on top or smooth step-up onto low rails
+        if (vel.y <= 0 && prevY >= box.maxY - stepUp && pos.y <= box.maxY + 0.08) {
+          if (box.maxY > supportY) {
+            supportY = box.maxY;
+            supportBox = box;
+          }
+        } else if (vel.y > 0 && prevY + H <= box.minY + 0.25 && pos.y + H > box.minY) {
+          // Ceiling / underside bonk (roof beams, garage sign, raised cars)
+          pos.y = box.minY - H;
+          vel.y = 0;
+        }
+      }
+    }
+
+    if (pos.y <= supportY) {
+      pos.y = supportY;
+      vel.y = 0;
+      this.player.grounded = true;
+      this.player.ridingCollider = supportBox;
+    } else {
+      this.player.grounded = false;
+      this.player.ridingCollider = null;
+    }
+
+    // 2. Horizontal circle-vs-AABB push-out against every solid static & dynamic object
+    this._resolveHorizontalObstacles(pos, R, H, stepUp);
+
+    // 3. Solid cylinder-vs-cylinder collision against every hired mechanic worker
+    const minSep = R + 0.52;
+    const minSepSq = minSep * minSep;
+    for (let i = 0; i < this.workers.length; i++) {
+      const w = this.workers[i];
+      if (pos.y > 3.1) continue; // jumping over a worker
+      const dx = pos.x - w.pos.x;
+      const dz = pos.z - w.pos.z;
+      const dSq = dx * dx + dz * dz;
+      if (dSq < minSepSq) {
+        const dist = dSq > 1e-6 ? Math.sqrt(dSq) : 0.001;
+        const overlap = minSep - dist;
+        const nx = dSq > 1e-6 ? dx / dist : 1;
+        const nz = dSq > 1e-6 ? dz / dist : 0;
+        pos.x += nx * overlap * 0.65;
+        pos.z += nz * overlap * 0.65;
+        w.pos.x -= nx * overlap * 0.35;
+        w.pos.z -= nz * overlap * 0.35;
+        this._resolveHorizontalObstacles(w.pos, 0.52, 3.25, 0.35);
+      }
+    }
+
+    // Re-clamp player against walls/obstacles after worker separation
+    this._resolveHorizontalObstacles(pos, R, H, stepUp);
+  }
+
+  _clampCameraToGarage(tx, ty, tz, desiredX, desiredY, desiredZ) {
+    // Ray-clip from target -> desired camera against solid garage walls so camera never clips outside
+    let tMin = 1.0;
+    const dx = desiredX - tx;
+    const dy = desiredY - ty;
+    const dz = desiredZ - tz;
+
+    const clipAxis = (origin, delta, minBound, maxBound) => {
+      if (delta < -1e-4 && origin + delta < minBound) {
+        tMin = Math.min(tMin, Math.max(0.08, (minBound - origin) / delta));
+      } else if (delta > 1e-4 && origin + delta > maxBound) {
+        tMin = Math.min(tMin, Math.max(0.08, (maxBound - origin) / delta));
+      }
+    };
+
+    clipAxis(tx, dx, -24.45, 18.45);
+    clipAxis(tz, dz, -17.45, 22.0);
+    if (desiredZ < 14.5) {
+      clipAxis(ty, dy, 0.85, 6.95);
+    }
+
+    this.camera.position.set(
+      tx + dx * tMin,
+      Math.max(0.85, ty + dy * tMin),
+      tz + dz * tMin
+    );
   }
 
   _triggerJump() {
     if (this.screenMode === 'PLAYING' && this.player.grounded) {
       this.player.vel.y = this.player.jumpForce;
       this.player.grounded = false;
+      this.player.ridingCollider = null;
       this.resources.playSound('jump');
     }
   }
@@ -2252,8 +2531,17 @@ class CarRepairTycoonGame {
       }
     }
 
+    this._syncDynamicColliders();
+
     if (this.screenMode === 'PLAYING') this._updateWorkers(dt, elapsed);
     if (this.screenMode !== 'PLAYING') return;
+
+    // If standing on a moving lift or car, carry the player smoothly with it
+    if (this.player.ridingCollider && this.player.ridingCollider.active) {
+      this.player.pos.x += this.player.ridingCollider.dx;
+      this.player.pos.y += this.player.ridingCollider.dy;
+      this.player.pos.z += this.player.ridingCollider.dz;
+    }
 
     if ((this.touchInput.jumpHeld || this.keys['Space']) && this.player.grounded) {
       this._triggerJump();
@@ -2280,10 +2568,10 @@ class CarRepairTycoonGame {
     const sprinting = speedFactor > 0.2 && (this.keys['ShiftLeft'] || this.keys['ShiftRight']);
     const moveSpeed = this.player.walkSpeed * (sprinting ? this.player.sprintMult : 1.0);
 
+    const prevY = this.player.pos.y;
     if (speedFactor > 0.01) {
-      this.player.pos.x = Math.max(-24, Math.min(18, this.player.pos.x + mx * moveSpeed * dt));
-      this.player.pos.z = Math.max(-17, Math.min(13.5, this.player.pos.z + mz * moveSpeed * dt));
-      this._resolveBayCollision(this.player.pos);
+      this.player.pos.x += mx * moveSpeed * dt;
+      this.player.pos.z += mz * moveSpeed * dt;
       this.player.targetYaw = Math.atan2(mx, mz);
       this.player.walkCycle += dt * (sprinting ? 17 : 13) * speedFactor;
     } else {
@@ -2305,11 +2593,9 @@ class CarRepairTycoonGame {
 
     this.player.vel.y -= 38 * dt;
     this.player.pos.y += this.player.vel.y * dt;
-    if (this.player.pos.y <= 0) {
-      this.player.pos.y = 0;
-      this.player.vel.y = 0;
-      this.player.grounded = true;
-    }
+
+    // Resolve full 3D collision against every static & dynamic object in the garage
+    this._resolvePlayerCollision(prevY);
 
     this.avatarGroup.position.copy(this.player.pos);
     this.avatarGroup.rotation.y = this.player.yaw;
@@ -2559,12 +2845,10 @@ class CarRepairTycoonGame {
 
       const hDist = Math.cos(this.cam.curPitch) * this.cam.curDist;
       const vDist = Math.sin(this.cam.curPitch) * this.cam.curDist;
-      const camY = Math.max(0.85, this.cam.targetY + vDist);
-      this.camera.position.set(
-        this.cam.targetX + Math.sin(this.cam.curYaw) * hDist,
-        camY,
-        this.cam.targetZ + Math.cos(this.cam.curYaw) * hDist
-      );
+      const desiredX = this.cam.targetX + Math.sin(this.cam.curYaw) * hDist;
+      const desiredY = Math.max(0.85, this.cam.targetY + vDist);
+      const desiredZ = this.cam.targetZ + Math.cos(this.cam.curYaw) * hDist;
+      this._clampCameraToGarage(this.cam.targetX, this.cam.targetY, this.cam.targetZ, desiredX, desiredY, desiredZ);
       this.camera.lookAt(this.cam.targetX, this.cam.targetY, this.cam.targetZ);
     }
 
