@@ -1,1 +1,236 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Car Fixing Tycoon 3D</title>
+  <link rel="stylesheet" href="css/style.css" />
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
+</head>
+<body>
+  <div id="game-container"></div>
 
+  <!-- 1. LOADING SCREEN -->
+  <div id="loading-screen" class="fullscreen-overlay">
+    <div class="modal-card loading-box">
+      <div class="chip-tag">3D GLB GARAGE ENGINE • WEBGL</div>
+      <h1 class="main-title">CAR FIXING TYCOON</h1>
+      <div class="spinner"></div>
+      <div class="loader-bar-wrap">
+        <div class="loader-bar-fill" id="loader-bar-fill"></div>
+      </div>
+      <div class="loader-meta">
+        <span id="loader-status">Loading .GLB 3D Models...</span>
+        <span id="loader-percent">0%</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- 2. MAIN MENU OVERLAY -->
+  <div id="main-menu" class="fullscreen-overlay hidden">
+    <div class="modal-card menu-box">
+      <div class="chip-tag">3D CHARACTER + GARAGE TYCOON</div>
+      <h1 class="main-title">CAR FIXING TYCOON</h1>
+      <p class="sub-text">
+        Walk around your 3D garage, repair damaged .glb vehicles on hydraulic lifts, hire workers, open the touch upgrade screen to expand your bays, and customize your mechanic!
+      </p>
+
+      <div id="menu-save-banner" class="save-banner hidden">
+        <span>💾 Saved Garage:</span>
+        <strong id="menu-save-info">Cash $500 • 0 Cars Fixed</strong>
+      </div>
+
+      <div class="menu-actions">
+        <button id="btn-play" class="action-btn green">▶️ PLAY GAME</button>
+        <div class="menu-row">
+          <button id="btn-menu-avatar" class="action-btn blue">👕 Mechanic Outfit</button>
+          <button id="btn-menu-quality" class="action-btn dark">⚡ Quality: AUTO</button>
+        </div>
+        <div class="menu-row">
+          <button id="btn-menu-audio" class="action-btn dark">🔊 Sound: ON</button>
+          <button id="btn-menu-touch" class="action-btn dark">🕹️ Touch UI: AUTO</button>
+        </div>
+        <div class="menu-row">
+          <button id="btn-menu-reset" class="action-btn dark">🗑️ Reset Progress</button>
+        </div>
+        <div class="menu-row">
+          <button id="btn-menu-settings" class="action-btn dark" style="flex:1">⚙️ Settings</button>
+        </div>
+      </div>
+
+      <div class="controls-grid">
+        <span><strong>Move:</strong> WASD / Left Thumbstick</span>
+        <span><strong>Jump:</strong> Space / Jump Button</span>
+        <span><strong>Repair:</strong> Tap Car Parts / E</span>
+        <span><strong>Camera:</strong> Drag Screen</span>
+        <span><strong>Upgrades:</strong> Terminal / U</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- 2b. SETTINGS MODAL (Manual Graphics + Audio Controls) -->
+  <div id="settings-modal" class="fullscreen-overlay hidden">
+    <div class="modal-card settings-box">
+      <div class="modal-top">
+        <h2>⚙️ SETTINGS</h2>
+        <button id="btn-close-settings" class="close-x">✕</button>
+      </div>
+      <p class="sub-text">Manually tune graphics &amp; audio. Changes apply instantly and save automatically.</p>
+
+      <div class="settings-section">
+        <h3>🎮 Graphics</h3>
+        <label>Quality Mode</label>
+        <div class="segmented" id="graphics-quality">
+          <button data-val="AUTO">Auto</button>
+          <button data-val="LOW">Low</button>
+          <button data-val="MEDIUM">Med</button>
+          <button data-val="HIGH">High</button>
+        </div>
+        <label class="check-row">
+          <input type="checkbox" id="set-shadows" />
+          <span>Enable Shadows</span>
+        </label>
+      </div>
+
+      <div class="settings-section">
+        <h3>🔊 Audio</h3>
+        <label>Master Volume</label>
+        <div class="slider-row">
+          <span>🔈</span>
+          <input type="range" id="set-volume" min="0" max="100" value="80" />
+          <span id="set-volume-label">80%</span>
+        </div>
+        <label class="check-row">
+          <input type="checkbox" id="set-mute" />
+          <span>Mute All Sounds</span>
+        </label>
+      </div>
+
+      <button id="btn-settings-done" class="action-btn green">✅ Done</button>
+    </div>
+  </div>
+
+  <!-- 3. IN-GAME HUD -->
+  <header id="game-topbar" class="game-ui hidden">
+    <div class="topbar-left">
+      <button id="btn-hud-menu" class="top-btn" title="Main Menu">🏠</button>
+      <button id="btn-hud-upgrades" class="top-btn upgrades-btn" title="Upgrades (U)">🛠️ Upgrades</button>
+      <button id="btn-hud-avatar" class="top-btn" title="Customize Mechanic">👕 Outfit</button>
+      <button id="btn-hud-touch" class="top-btn" title="Toggle Touch Controls">🕹️</button>
+      <button id="btn-hud-audio" class="top-btn" title="Toggle Audio">🔊</button>
+      <button id="btn-hud-quality" class="top-btn" title="Graphics Quality">⚡ AUTO</button>
+    </div>
+
+    <div class="topbar-center">
+      <span id="hud-bay-status">🔧 Walk near a car or tap parts to repair!</span>
+      <span class="sep">|</span>
+      <span id="hud-perf">60 FPS • 1.0x</span>
+    </div>
+
+    <!-- Top-Right Garage Stats Panel -->
+    <div class="stats-box">
+      <div class="stats-header">GARAGE STATS</div>
+      <div class="stats-row">
+        <span>💰 Cash</span>
+        <strong id="ui-cash">$500</strong>
+      </div>
+      <div class="stats-row">
+        <span>👷 Workers</span>
+        <strong id="ui-auto">0</strong>
+      </div>
+      <div class="stats-row">
+        <span>🚗 Cars Fixed</span>
+        <strong id="ui-fixed">0</strong>
+      </div>
+    </div>
+  </header>
+
+  <!-- Active Car Repair Progress Bar -->
+  <div id="repair-hud" class="game-ui hidden">
+    <div class="repair-top">
+      <strong id="hud-car-name">Bay #1: Metro Block Sedan</strong>
+      <span id="hud-car-reward">+$280</span>
+    </div>
+    <div class="repair-bar-wrap">
+      <div class="repair-bar-fill" id="hud-car-bar"></div>
+    </div>
+    <div class="repair-actions">
+      <span id="hud-car-parts">4 Damaged Parts Left</span>
+      <button id="btn-quick-wrench" class="mini-wrench-btn">🔧 Wrench Fix (E)</button>
+    </div>
+  </div>
+
+  <!-- 4. TOUCH CONTROLS OVERLAY (Dynamic Virtual Thumbstick + Circular Jump Button) -->
+  <div id="touch-controls" class="hidden">
+    <div id="touch-joystick-zone">
+      <div id="joystick-base">
+        <div id="joystick-knob"></div>
+      </div>
+    </div>
+
+    <button id="touch-jump-btn" aria-label="Jump">
+      <svg viewBox="0 0 48 48" width="40" height="40" fill="none" stroke="currentColor" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M24 38V12" />
+        <path d="M13 22L24 11L35 22" />
+      </svg>
+    </button>
+  </div>
+
+  <!-- 5. BLOCKY MECHANIC OUTFIT EDITOR MODAL -->
+  <div id="avatar-modal" class="fullscreen-overlay hidden">
+    <div class="modal-card avatar-box">
+      <div class="modal-top">
+        <h2>👕 MECHANIC OUTFIT EDITOR</h2>
+        <button id="btn-close-avatar" class="close-x">✕</button>
+      </div>
+      <p class="sub-text">Customize the colors of your 3D mechanic character:</p>
+
+      <div class="avatar-grid">
+        <div class="part-picker">
+          <label>Mechanic Face</label>
+          <div class="face-swatches" id="face-swatches"></div>
+        </div>
+        <div class="part-picker">
+          <label>Head Color</label>
+          <div class="swatches" data-part="head"></div>
+        </div>
+        <div class="part-picker">
+          <label>Shirt / Torso</label>
+          <div class="swatches" data-part="torso"></div>
+        </div>
+        <div class="part-picker">
+          <label>Arms Color</label>
+          <div class="swatches" data-part="arms"></div>
+        </div>
+        <div class="part-picker">
+          <label>Pants / Legs</label>
+          <div class="swatches" data-part="legs"></div>
+        </div>
+      </div>
+
+      <button id="btn-save-avatar" class="action-btn green">✅ APPLY OUTFIT</button>
+    </div>
+  </div>
+
+  <!-- 6. TOUCH UPGRADE SCREEN -->
+  <div id="upgrade-modal" class="fullscreen-overlay hidden">
+    <div class="modal-card upgrade-box">
+      <div class="modal-top">
+        <h2>🛠️ GARAGE UPGRADES</h2>
+        <button id="btn-close-upgrades" class="close-x">✕</button>
+      </div>
+      <div class="upgrade-cash">💰 Cash: <strong id="upgrade-cash">$0</strong></div>
+      <div id="upgrade-list" class="upgrade-list"></div>
+    </div>
+  </div>
+
+  <div id="toast-container"></div>
+  <div id="bottom-hint" class="game-ui hidden">
+    💡 <strong>Move:</strong> WASD / Left Joystick • <strong>Jump:</strong> Space / Right Button • <strong>Repair:</strong> Tap Car Parts • Tap <strong>🛠️ Upgrades</strong> or the garage terminal (U) to upgrade!
+  </div>
+
+  <script src="js/resourceLoader.js"></script>
+  <script src="js/game.js"></script>
+</body>
+</html>
