@@ -256,7 +256,8 @@
       color: var(--cyan);
     }
 
-    .btn-crt-toggle {
+    .btn-crt-toggle,
+    .btn-audio-toggle {
       padding: 8px 11px;
       border-radius: 8px;
       border: 1.5px solid var(--border-cyan);
@@ -266,11 +267,77 @@
       font-size: 0.55rem;
       cursor: pointer;
       white-space: nowrap;
-      transition: background-color 0.15s ease, transform 0.1s ease;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      transition: background-color 0.15s ease, transform 0.1s ease, border-color 0.15s ease, color 0.15s ease;
     }
 
-    .btn-crt-toggle:hover {
-      background: rgba(0, 245, 212, 0.2);
+    .btn-crt-toggle:hover,
+    .btn-audio-toggle:hover {
+      background: rgba(0, 245, 212, 0.22);
+    }
+
+    .btn-crt-toggle:active,
+    .btn-audio-toggle:active {
+      transform: translateY(1px);
+    }
+
+    .btn-audio-toggle.bgm-btn {
+      border-color: var(--border-brass);
+      background: rgba(255, 190, 11, 0.12);
+      color: var(--gold-light);
+    }
+
+    .btn-audio-toggle.bgm-btn:hover {
+      background: rgba(255, 190, 11, 0.24);
+    }
+
+    .btn-audio-toggle.muted,
+    .btn-crt-toggle.muted {
+      border-color: rgba(156, 136, 184, 0.35);
+      background: rgba(15, 8, 28, 0.7);
+      color: var(--text-muted);
+    }
+
+    .eq-bars {
+      display: inline-flex;
+      align-items: flex-end;
+      gap: 2px;
+      height: 10px;
+    }
+
+    .eq-bars span {
+      width: 2px;
+      height: 3px;
+      background: currentColor;
+      border-radius: 1px;
+      transition: height 0.15s ease;
+    }
+
+    .btn-audio-toggle.playing .eq-bars span:nth-child(1) {
+      animation: eqBounce 0.55s ease-in-out infinite alternate;
+    }
+    .btn-audio-toggle.playing .eq-bars span:nth-child(2) {
+      animation: eqBounce 0.42s ease-in-out 0.12s infinite alternate;
+    }
+    .btn-audio-toggle.playing .eq-bars span:nth-child(3) {
+      animation: eqBounce 0.64s ease-in-out 0.24s infinite alternate;
+    }
+
+    @keyframes eqBounce {
+      0% { height: 3px; }
+      100% { height: 10px; }
+    }
+
+    .coin-blink {
+      cursor: pointer;
+      user-select: none;
+    }
+
+    .coin-blink:hover {
+      color: var(--gold-light);
+      text-shadow: 0 0 8px rgba(255, 190, 11, 0.65);
     }
 
     /* =========================================================
@@ -797,11 +864,16 @@
 
       <div class="marquee-right">
         <div class="coin-counter">
-          <span class="coin-blink">INSERT COIN · FREE PLAY</span>
+          <span class="coin-blink" id="coin-slot" title="Click to insert coin chime">INSERT COIN · FREE PLAY</span>
           <span class="save-bank">
             BANK: <strong class="mono" id="top-cash">$500</strong> · FIXED: <strong class="mono" id="top-fixed">0</strong>
           </span>
         </div>
+        <button type="button" id="btn-sfx" class="btn-audio-toggle" title="Toggle Arcade Sound Effects (M)">SFX: ON</button>
+        <button type="button" id="btn-bgm" class="btn-audio-toggle bgm-btn" title="Toggle Arcade Synth Music (N)">
+          <span class="eq-bars" aria-hidden="true"><span></span><span></span><span></span></span>
+          <span id="bgm-label">BGM: ON</span>
+        </button>
         <button type="button" id="btn-crt" class="btn-crt-toggle" title="Toggle CRT Scanlines">CRT: ON</button>
       </div>
     </header>
@@ -1069,6 +1141,284 @@
   </div>
 
   <script>
+    // =========================================================================
+    // RETRO ARCADE CABINET WEB AUDIO ENGINE (SFX + Synthwave Lobby BGM)
+    // =========================================================================
+    const ArcadeAudio = {
+      ctx: null,
+      sfxEnabled: true,
+      bgmEnabled: true,
+      bgmPlaying: false,
+      bgmTimer: null,
+      bgmStep: 0,
+      noiseBuf: null,
+
+      loadPrefs() {
+        try {
+          const sfx = localStorage.getItem('volcanHubSfx');
+          const bgm = localStorage.getItem('volcanHubBgm');
+          if (sfx !== null) this.sfxEnabled = sfx === 'true';
+          if (bgm !== null) this.bgmEnabled = bgm === 'true';
+        } catch (e) {}
+      },
+
+      savePrefs() {
+        try {
+          localStorage.setItem('volcanHubSfx', String(this.sfxEnabled));
+          localStorage.setItem('volcanHubBgm', String(this.bgmEnabled));
+        } catch (e) {}
+      },
+
+      init() {
+        if (!this.ctx) {
+          const AudioCtx = window.AudioContext || window.webkitAudioContext;
+          if (!AudioCtx) return;
+          this.ctx = new AudioCtx();
+          const sr = this.ctx.sampleRate;
+          const len = Math.floor(sr * 0.25);
+          this.noiseBuf = this.ctx.createBuffer(1, len, sr);
+          const data = this.noiseBuf.getChannelData(0);
+          for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
+        }
+        if (this.ctx && this.ctx.state === 'suspended') {
+          this.ctx.resume();
+        }
+      },
+
+      tone(type, fStart, fEnd, dur, vol, delay = 0) {
+        if (!this.sfxEnabled) return;
+        this.init();
+        if (!this.ctx || this.ctx.state !== 'running') return;
+        const t = this.ctx.currentTime + delay;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = type;
+        osc.frequency.setValueAtTime(fStart, t);
+        if (fEnd !== fStart) {
+          osc.frequency.exponentialRampToValueAtTime(Math.max(20, fEnd), t + dur);
+        }
+        gain.gain.setValueAtTime(vol, t);
+        gain.gain.exponentialRampToValueAtTime(0.0008, t + dur);
+        osc.connect(gain);
+        gain.connect(this.ctx.destination);
+        osc.start(t);
+        osc.stop(t + dur);
+      },
+
+      noise(dur, cutoff, vol) {
+        if (!this.sfxEnabled) return;
+        this.init();
+        if (!this.ctx || !this.noiseBuf || this.ctx.state !== 'running') return;
+        const t = this.ctx.currentTime;
+        const src = this.ctx.createBufferSource();
+        src.buffer = this.noiseBuf;
+        const flt = this.ctx.createBiquadFilter();
+        flt.type = 'bandpass';
+        flt.frequency.setValueAtTime(cutoff, t);
+        const gain = this.ctx.createGain();
+        gain.gain.setValueAtTime(vol, t);
+        gain.gain.exponentialRampToValueAtTime(0.0008, t + dur);
+        src.connect(flt);
+        flt.connect(gain);
+        gain.connect(this.ctx.destination);
+        src.start(t);
+        src.stop(t + dur);
+      },
+
+      selectCartridge(key) {
+        const base = key === 'tycoon' ? 523.25 : 659.25;
+        this.tone('triangle', base, base * 1.25, 0.06, 0.065);
+      },
+
+      tabSwitch() {
+        this.tone('square', 440, 660, 0.05, 0.045);
+      },
+
+      crtSwitch(on) {
+        this.noise(0.09, on ? 1800 : 750, 0.06);
+        this.tone('sawtooth', on ? 140 : 260, on ? 420 : 95, 0.09, 0.055);
+      },
+
+      coinInsert() {
+        this.tone('square', 987.77, 987.77, 0.075, 0.08, 0);     // B5
+        this.tone('square', 1318.51, 1318.51, 0.22, 0.08, 0.075); // E6
+      },
+
+      modalOpen() {
+        this.tone('triangle', 523.25, 659.25, 0.06, 0.06, 0);
+        this.tone('triangle', 659.25, 783.99, 0.08, 0.06, 0.055);
+      },
+
+      modalClose() {
+        this.tone('triangle', 659.25, 440, 0.07, 0.055);
+      },
+
+      launchFanfare() {
+        this.tone('square', 523.25, 523.25, 0.06, 0.07, 0);
+        this.tone('square', 659.25, 659.25, 0.06, 0.07, 0.055);
+        this.tone('square', 783.99, 783.99, 0.06, 0.07, 0.11);
+        this.tone('square', 1046.50, 1046.50, 0.16, 0.08, 0.165);
+      },
+
+      // Procedural 96 BPM Retro Synthwave Cabinet BGM
+      mtof(m) {
+        return 440 * Math.pow(2, (m - 69) / 12);
+      },
+
+      startBgm() {
+        if (!this.bgmEnabled || this.bgmPlaying) return;
+        this.init();
+        if (!this.ctx) return;
+        this.bgmPlaying = true;
+        syncAudioButtons();
+        const stepMs = (60 / 96 / 4) * 1000; // 16th-note at 96 BPM
+        const chords = [
+          { root: 45, arp: [57, 60, 64, 67, 64, 60, 57, 60] }, // Am7
+          { root: 41, arp: [53, 57, 60, 64, 60, 57, 53, 57] }, // Fmaj7
+          { root: 48, arp: [55, 60, 64, 67, 64, 60, 55, 60] }, // C
+          { root: 43, arp: [55, 59, 62, 67, 62, 59, 55, 59] }  // G
+        ];
+
+        const tick = () => {
+          if (!this.bgmPlaying || !this.bgmEnabled) return;
+          if (this.ctx && this.ctx.state === 'running' && !document.hidden) {
+            const s = this.bgmStep % 16;
+            const bar = chords[Math.floor(this.bgmStep / 16) % chords.length];
+            const now = this.ctx.currentTime;
+
+            // Warm synthwave sub-bass on 8th notes
+            if (s % 2 === 0) {
+              const bassNote = bar.root + (s % 4 === 2 ? 12 : 0);
+              const osc = this.ctx.createOscillator();
+              const flt = this.ctx.createBiquadFilter();
+              const gain = this.ctx.createGain();
+              osc.type = 'sawtooth';
+              osc.frequency.setValueAtTime(this.mtof(bassNote), now);
+              flt.type = 'lowpass';
+              flt.frequency.setValueAtTime(420, now);
+              flt.frequency.exponentialRampToValueAtTime(140, now + 0.18);
+              gain.gain.setValueAtTime(0.032, now);
+              gain.gain.exponentialRampToValueAtTime(0.0008, now + 0.2);
+              osc.connect(flt);
+              flt.connect(gain);
+              gain.connect(this.ctx.destination);
+              osc.start(now);
+              osc.stop(now + 0.21);
+            }
+
+            // Dreamy neon arpeggio on 8th notes
+            if (s % 2 === 0) {
+              const arpNote = bar.arp[(s >> 1) % bar.arp.length];
+              const osc = this.ctx.createOscillator();
+              const gain = this.ctx.createGain();
+              osc.type = 'triangle';
+              osc.frequency.setValueAtTime(this.mtof(arpNote + 12), now);
+              gain.gain.setValueAtTime(0.022, now);
+              gain.gain.exponentialRampToValueAtTime(0.0008, now + 0.24);
+              osc.connect(gain);
+              gain.connect(this.ctx.destination);
+              osc.start(now);
+              osc.stop(now + 0.25);
+            }
+
+            // Soft kick pulse on beats 1 and 3
+            if (s === 0 || s === 8) {
+              const osc = this.ctx.createOscillator();
+              const gain = this.ctx.createGain();
+              osc.type = 'sine';
+              osc.frequency.setValueAtTime(115, now);
+              osc.frequency.exponentialRampToValueAtTime(36, now + 0.11);
+              gain.gain.setValueAtTime(0.055, now);
+              gain.gain.exponentialRampToValueAtTime(0.0008, now + 0.12);
+              osc.connect(gain);
+              gain.connect(this.ctx.destination);
+              osc.start(now);
+              osc.stop(now + 0.13);
+            }
+            this.bgmStep++;
+          }
+          this.bgmTimer = setTimeout(tick, stepMs);
+        };
+        tick();
+      },
+
+      stopBgm() {
+        this.bgmPlaying = false;
+        if (this.bgmTimer) {
+          clearTimeout(this.bgmTimer);
+          this.bgmTimer = null;
+        }
+        syncAudioButtons();
+      }
+    };
+
+    ArcadeAudio.loadPrefs();
+
+    const sfxBtn = document.getElementById('btn-sfx');
+    const bgmBtn = document.getElementById('btn-bgm');
+    const bgmLabel = document.getElementById('bgm-label');
+
+    function syncAudioButtons() {
+      if (sfxBtn) {
+        sfxBtn.textContent = ArcadeAudio.sfxEnabled ? 'SFX: ON' : 'SFX: OFF';
+        sfxBtn.classList.toggle('muted', !ArcadeAudio.sfxEnabled);
+      }
+      if (bgmBtn && bgmLabel) {
+        bgmLabel.textContent = ArcadeAudio.bgmEnabled ? 'BGM: ON' : 'BGM: OFF';
+        bgmBtn.classList.toggle('muted', !ArcadeAudio.bgmEnabled);
+        bgmBtn.classList.toggle('playing', ArcadeAudio.bgmEnabled && ArcadeAudio.bgmPlaying);
+      }
+    }
+    syncAudioButtons();
+
+    function unlockHubAudio() {
+      ArcadeAudio.init();
+      if (ArcadeAudio.bgmEnabled && !ArcadeAudio.bgmPlaying) {
+        ArcadeAudio.startBgm();
+      }
+    }
+    window.addEventListener('pointerdown', unlockHubAudio, { once: true });
+    window.addEventListener('keydown', unlockHubAudio, { once: true });
+
+    if (sfxBtn) {
+      sfxBtn.addEventListener('click', () => {
+        ArcadeAudio.sfxEnabled = !ArcadeAudio.sfxEnabled;
+        ArcadeAudio.savePrefs();
+        syncAudioButtons();
+        if (ArcadeAudio.sfxEnabled) ArcadeAudio.tabSwitch();
+      });
+    }
+
+    if (bgmBtn) {
+      bgmBtn.addEventListener('click', () => {
+        ArcadeAudio.bgmEnabled = !ArcadeAudio.bgmEnabled;
+        ArcadeAudio.savePrefs();
+        if (ArcadeAudio.bgmEnabled) {
+          ArcadeAudio.startBgm();
+        } else {
+          ArcadeAudio.stopBgm();
+        }
+        syncAudioButtons();
+        ArcadeAudio.tabSwitch();
+      });
+    }
+
+    const coinSlotEl = document.getElementById('coin-slot');
+    if (coinSlotEl) {
+      coinSlotEl.addEventListener('click', () => {
+        unlockHubAudio();
+        ArcadeAudio.coinInsert();
+      });
+    }
+
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden && ArcadeAudio.bgmPlaying) {
+        ArcadeAudio.stopBgm();
+      } else if (!document.hidden && ArcadeAudio.bgmEnabled && ArcadeAudio.ctx) {
+        ArcadeAudio.startBgm();
+      }
+    });
+
     const GAME_PROFILES = {
       tycoon: {
         title: 'Car Repair Tycoon · Slot 01',
@@ -1143,10 +1493,13 @@
     })();
 
     // 2. Interactive Cartridge Row Selection
+    let currentActiveGame = 'tycoon';
     const gameRows = document.querySelectorAll('.hub-game-row[data-game]');
-    function setActiveGame(key) {
+    function setActiveGame(key, playSound = false) {
       const profile = GAME_PROFILES[key];
       if (!profile) return;
+      const changed = currentActiveGame !== key;
+      currentActiveGame = key;
       gameRows.forEach((r) => r.classList.toggle('selected-row', r.dataset.game === key));
       document.getElementById('inspector-title').textContent = profile.title;
       document.getElementById('inspector-short-name').textContent = profile.shortName;
@@ -1156,18 +1509,39 @@
       document.getElementById('inspector-tech').textContent = profile.tech;
       document.getElementById('inspector-save').textContent = profile.save;
       document.getElementById('inspector-launch-link').setAttribute('href', profile.href);
+      if (playSound && changed) {
+        ArcadeAudio.selectCartridge(key);
+      }
     }
 
     gameRows.forEach((row) => {
-      row.addEventListener('mouseenter', () => setActiveGame(row.dataset.game));
-      row.addEventListener('focusin', () => setActiveGame(row.dataset.game));
-      row.addEventListener('click', () => setActiveGame(row.dataset.game));
+      row.addEventListener('mouseenter', () => setActiveGame(row.dataset.game, true));
+      row.addEventListener('focusin', () => setActiveGame(row.dataset.game, true));
+      row.addEventListener('click', () => setActiveGame(row.dataset.game, true));
+    });
+
+    // Play retro cartridge boot fanfare when launching a game
+    document.querySelectorAll('.game-logo-1x1[href], .btn-arcade-play, #inspector-launch-link').forEach((link) => {
+      link.addEventListener('click', (e) => {
+        const href = link.getAttribute('href');
+        if (!href) return;
+        if (ArcadeAudio.sfxEnabled) {
+          e.preventDefault();
+          unlockHubAudio();
+          ArcadeAudio.launchFanfare();
+          setTimeout(() => {
+            window.location.href = href;
+          }, 190);
+        }
+      });
     });
 
     // 3. Cartridge Filter Tabs
     const tabs = document.querySelectorAll('.arcade-tab');
     tabs.forEach((tab) => {
       tab.addEventListener('click', () => {
+        unlockHubAudio();
+        ArcadeAudio.tabSwitch();
         const filter = tab.dataset.filter;
         tabs.forEach((t) => t.classList.toggle('active', t === tab));
         gameRows.forEach((row) => {
@@ -1182,8 +1556,11 @@
     // 4. CRT Scanline Toggle Button
     const crtBtn = document.getElementById('btn-crt');
     crtBtn.addEventListener('click', () => {
+      unlockHubAudio();
       const enabled = document.body.classList.toggle('crt-on');
       crtBtn.textContent = enabled ? 'CRT: ON' : 'CRT: OFF';
+      crtBtn.classList.toggle('muted', !enabled);
+      ArcadeAudio.crtSwitch(enabled);
     });
 
     // 5. Retro Manual Modal
@@ -1195,8 +1572,10 @@
     document.querySelectorAll('[data-modal]').forEach((btn) => {
       btn.addEventListener('click', (e) => {
         e.stopPropagation();
+        unlockHubAudio();
         const profile = GAME_PROFILES[btn.dataset.modal];
         if (!profile) return;
+        ArcadeAudio.modalOpen();
         modalTitle.textContent = profile.notesTitle;
         modalBody.innerHTML = profile.notes
           .map((line, idx) => '<p><strong class="mono">0' + (idx + 1) + '.</strong> ' + line + '</p>')
@@ -1205,13 +1584,26 @@
       });
     });
 
-    const closeModal = () => modalEl.classList.add('hidden');
+    const closeModal = () => {
+      if (!modalEl.classList.contains('hidden')) {
+        ArcadeAudio.modalClose();
+        modalEl.classList.add('hidden');
+      }
+    };
     modalClose.addEventListener('click', closeModal);
     modalEl.addEventListener('click', (e) => {
       if (e.target === modalEl) closeModal();
     });
     window.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape' && !modalEl.classList.contains('hidden')) closeModal();
+      if (e.key === 'Escape' && !modalEl.classList.contains('hidden')) {
+        closeModal();
+        return;
+      }
+      if (e.key === 'm' || e.key === 'M') {
+        if (sfxBtn) sfxBtn.click();
+      } else if (e.key === 'n' || e.key === 'N') {
+        if (bgmBtn) bgmBtn.click();
+      }
     });
   </script>
 </body>
