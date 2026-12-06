@@ -363,6 +363,18 @@ class CarRepairTycoonGame {
   _initSharedCarMaterials() {
     this.sharedCarMats = {
       carbon: new THREE.MeshLambertMaterial({ map: this.resources.textures.carbonFiber }),
+      trimDark: new THREE.MeshLambertMaterial({
+        color: 0x334155,
+        map: this.resources.textures.carbonFiber
+      }),
+      trimChrome: new THREE.MeshLambertMaterial({
+        color: 0xe2e8f0,
+        map: this.resources.textures.wrenchSteel
+      }),
+      wheelRims: new THREE.MeshLambertMaterial({
+        color: 0xcbd5e1,
+        map: this.resources.textures.diamondPlate
+      }),
       engine: new THREE.MeshLambertMaterial({ map: this.resources.textures.engineBlock }),
       damaged: new THREE.MeshLambertMaterial({ map: this.resources.textures.rust }),
       damagedHover: new THREE.MeshLambertMaterial({
@@ -380,7 +392,12 @@ class CarRepairTycoonGame {
         map: this.resources.textures.headlight,
         emissive: 0xfff3b0,
         emissiveMap: this.resources.textures.headlight,
-        emissiveIntensity: 0.7
+        emissiveIntensity: 0.75
+      }),
+      taillight: new THREE.MeshLambertMaterial({
+        color: 0xef4444,
+        emissive: 0xdc2626,
+        emissiveIntensity: 0.82
       })
     };
   }
@@ -501,101 +518,565 @@ class CarRepairTycoonGame {
     });
   }
 
+  _addColliderBox(minX, maxX, minY, maxY, minZ, maxZ, tag = 'static') {
+    this.staticColliders.push({
+      minX,
+      maxX,
+      minY,
+      maxY,
+      minZ,
+      maxZ,
+      dx: 0,
+      dy: 0,
+      dz: 0,
+      active: true,
+      tag
+    });
+  }
+
+  _createProceduralCanvasTex(w, h, drawFn, repeatX = 1, repeatY = 1) {
+    const canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext('2d');
+    drawFn(ctx, w, h);
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.encoding = THREE.sRGBEncoding;
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(repeatX, repeatY);
+    if (this.renderer) {
+      tex.anisotropy = Math.min(4, this.renderer.capabilities.getMaxAnisotropy());
+    }
+    tex.needsUpdate = true;
+    return tex;
+  }
+
   _buildGarageEnvironment() {
-    const garageGLB = this.resources.cloneGLB('garage.glb');
-    if (garageGLB) {
-      garageGLB.traverse((child) => {
-        if (child.isMesh) {
-          child.castShadow = child.name !== 'GarageFloor';
-          child.receiveShadow = true;
-          if (child.name === 'GarageFloor') {
-            child.material = new THREE.MeshLambertMaterial({ map: this.resources.textures.floor });
-          } else if (child.name.includes('Chest')) {
-            child.material = new THREE.MeshLambertMaterial({
-              color: child.material.color,
-              map: this.resources.textures.diamondPlate
-            });
-          } else if (child.name.includes('Post')) {
-            child.material = new THREE.MeshLambertMaterial({
-              map: this.resources.textures.hazard
-            });
-          } else if (child.name.includes('Hazard')) {
-            const hTex = this.resources.textures.hazard.clone();
-            hTex.needsUpdate = true;
-            hTex.repeat.set(16, 1);
-            child.material = new THREE.MeshLambertMaterial({ map: hTex });
-          } else if (child.name.includes('RoofBeam')) {
-            child.material = new THREE.MeshLambertMaterial({
-              color: child.material.color,
-              map: this.resources.textures.corrugatedMetal
-            });
-          } else if (child.name.includes('Wall')) {
-            const tex = this.resources.textures.brickWall.clone();
-            tex.needsUpdate = true;
-            tex.repeat.set(child.name === 'BackWall' ? 12 : 9, 3);
-            child.material = new THREE.MeshLambertMaterial({
-              color: child.material.color,
-              map: tex
-            });
+    const envRoot = new THREE.Group();
+    envRoot.name = 'GarageStructureRoot';
+
+    const addPart = (parent, geo, mat, x, y, z, castShadow = true, receiveShadow = true) => {
+      const m = new THREE.Mesh(geo, mat);
+      m.position.set(x, y, z);
+      m.castShadow = castShadow;
+      m.receiveShadow = receiveShadow;
+      parent.add(m);
+      return m;
+    };
+
+    // ---------------------------------------------------------
+    // 1. PROCEDURAL ARCHITECTURAL TEXTURES & SHARED MATERIALS
+    // ---------------------------------------------------------
+    const epoxyFloorTex = this._createProceduralCanvasTex(256, 256, (ctx, w, h) => {
+      ctx.fillStyle = '#2d3542';
+      ctx.fillRect(0, 0, w, h);
+      // 4x4 industrial epoxy tiles with expansion joints & subtle speckle
+      for (let ty = 0; ty < 4; ty++) {
+        for (let tx = 0; tx < 4; tx++) {
+          ctx.fillStyle = (tx + ty) % 2 === 0 ? '#323b49' : '#2b3340';
+          ctx.fillRect(tx * 64 + 2, ty * 64 + 2, 60, 60);
+          ctx.fillStyle = 'rgba(255,255,255,0.035)';
+          ctx.fillRect(tx * 64 + 4, ty * 64 + 4, 56, 4);
+          // Non-slip stud dots
+          ctx.fillStyle = 'rgba(15,23,42,0.28)';
+          for (let sy = 16; sy < 64; sy += 16) {
+            for (let sx = 16; sx < 64; sx += 16) {
+              ctx.beginPath();
+              ctx.arc(tx * 64 + sx, ty * 64 + sy, 2.2, 0, Math.PI * 2);
+              ctx.fill();
+            }
           }
         }
+      }
+      ctx.strokeStyle = '#1e242d';
+      ctx.lineWidth = 3;
+      for (let i = 0; i <= 4; i++) {
+        ctx.beginPath();
+        ctx.moveTo(i * 64, 0); ctx.lineTo(i * 64, h);
+        ctx.moveTo(0, i * 64); ctx.lineTo(w, i * 64);
+        ctx.stroke();
+      }
+    }, 11, 8);
+
+    const asphaltTex = this._createProceduralCanvasTex(256, 256, (ctx, w, h) => {
+      ctx.fillStyle = '#1b2028';
+      ctx.fillRect(0, 0, w, h);
+      for (let i = 0; i < 900; i++) {
+        const v = 24 + ((i * 37) % 26);
+        ctx.fillStyle = `rgb(${v},${v + 2},${v + 5})`;
+        ctx.fillRect((i * 73) % w, (i * 131) % h, 2, 2);
+      }
+    }, 18, 18);
+
+    const grateTex = this._createProceduralCanvasTex(128, 128, (ctx, w, h) => {
+      ctx.fillStyle = '#090d14';
+      ctx.fillRect(0, 0, w, h);
+      ctx.strokeStyle = '#475569';
+      ctx.lineWidth = 4;
+      for (let y = 8; y < h; y += 16) {
+        ctx.beginPath();
+        ctx.moveTo(0, y);
+        ctx.lineTo(w, y);
+        ctx.stroke();
+      }
+      ctx.strokeStyle = '#64748b';
+      ctx.lineWidth = 2;
+      for (let x = 16; x < w; x += 32) {
+        ctx.beginPath();
+        ctx.moveTo(x, 0);
+        ctx.lineTo(x, h);
+        ctx.stroke();
+      }
+    }, 2, 5);
+
+    const checkerTex = this._createProceduralCanvasTex(128, 128, (ctx, w, h) => {
+      for (let y = 0; y < 4; y++) {
+        for (let x = 0; x < 4; x++) {
+          ctx.fillStyle = (x + y) % 2 === 0 ? '#0f172a' : '#e2e8f0';
+          ctx.fillRect(x * 32, y * 32, 32, 32);
+        }
+      }
+    }, 3, 4);
+
+    const wallCladdingTex = this.resources.textures.corrugatedMetal.clone();
+    wallCladdingTex.needsUpdate = true;
+    wallCladdingTex.repeat.set(14, 3);
+
+    const brickLowerTex = this.resources.textures.brickWall.clone();
+    brickLowerTex.needsUpdate = true;
+    brickLowerTex.repeat.set(14, 2);
+
+    const hazardLongTex = this.resources.textures.hazard.clone();
+    hazardLongTex.needsUpdate = true;
+    hazardLongTex.repeat.set(18, 1);
+
+    const mats = {
+      floor: new THREE.MeshLambertMaterial({ map: epoxyFloorTex }),
+      asphalt: new THREE.MeshLambertMaterial({ map: asphaltTex }),
+      curb: new THREE.MeshLambertMaterial({ color: 0x64748b }),
+      lowerWall: new THREE.MeshLambertMaterial({ color: 0x94a3b8, map: brickLowerTex }),
+      upperCladding: new THREE.MeshLambertMaterial({ color: 0x334155, map: wallCladdingTex }),
+      darkSteel: new THREE.MeshLambertMaterial({ color: 0x1e293b }),
+      midSteel: new THREE.MeshLambertMaterial({ color: 0x475569, map: this.resources.textures.corrugatedMetal }),
+      brushedSteel: new THREE.MeshLambertMaterial({ color: 0x94a3b8, map: this.resources.textures.diamondPlate }),
+      safetyAmber: new THREE.MeshLambertMaterial({ color: 0xf59e0b }),
+      crimsonMetal: new THREE.MeshLambertMaterial({ color: 0xdc2626 }),
+      cobaltMetal: new THREE.MeshLambertMaterial({ color: 0x0284c7 }),
+      emeraldMetal: new THREE.MeshLambertMaterial({ color: 0x16a34a }),
+      hazardStrip: new THREE.MeshLambertMaterial({ map: hazardLongTex }),
+      hazardPost: new THREE.MeshLambertMaterial({ map: this.resources.textures.hazard }),
+      grate: new THREE.MeshLambertMaterial({ map: grateTex }),
+      checker: new THREE.MeshLambertMaterial({ map: checkerTex }),
+      rubberTire: new THREE.MeshLambertMaterial({ color: 0x18181b, map: this.resources.textures.tireTread }),
+      skylight: new THREE.MeshBasicMaterial({ color: 0xbae6fd, transparent: true, opacity: 0.52 }),
+      windowGlow: new THREE.MeshBasicMaterial({ color: 0x93c5fd }),
+      ledLight: new THREE.MeshBasicMaterial({ color: 0xfffbeb }),
+      amberBeacon: new THREE.MeshBasicMaterial({ color: 0xf59e0b }),
+      lanePaint: new THREE.MeshBasicMaterial({
+        color: 0xfacc15,
+        polygonOffset: true,
+        polygonOffsetFactor: -1,
+        polygonOffsetUnits: -1
+      })
+    };
+
+    // ---------------------------------------------------------
+    // 2. EXTERIOR FORECOURT, ASPHALT DRIVEWAY & PERIMETER
+    // ---------------------------------------------------------
+    const outerGround = addPart(
+      envRoot,
+      new THREE.BoxGeometry(150, 0.8, 140),
+      mats.asphalt,
+      -3, -0.52, 12,
+      false, true
+    );
+    outerGround.name = 'ExteriorTarmac';
+
+    // Concrete apron border & curb flanking the front entrance
+    addPart(envRoot, new THREE.BoxGeometry(47.2, 0.24, 1.2), mats.curb, -3, -0.08, 15.4, false, true);
+    addPart(envRoot, new THREE.BoxGeometry(1.1, 0.35, 28), mats.curb, -26.4, 0.05, 29, true, true);
+    addPart(envRoot, new THREE.BoxGeometry(1.1, 0.35, 28), mats.curb, 20.4, 0.05, 29, true, true);
+
+    // Painted approach lane dividers & directional entry pads outside each bay (x = -3.5, 4.5, 12.5)
+    const laneDivX = [-7.5, 0.5, 8.5, 16.5];
+    laneDivX.forEach((lx) => {
+      for (let dz = 17.5; dz <= 33.5; dz += 4.0) {
+        addPart(envRoot, new THREE.BoxGeometry(0.22, 0.02, 2.1), mats.lanePaint, lx, -0.1, dz, false, false);
+      }
+    });
+
+    // Exterior protective bollards along the front building piers
+    const bollardX = [-24.6, -15.9, 0.5, 8.5, 18.6];
+    const bollardGeo = new THREE.CylinderGeometry(0.18, 0.2, 1.15, 10);
+    bollardX.forEach((bx) => {
+      addPart(envRoot, bollardGeo, mats.safetyAmber, bx, 0.58, 15.25, true, true);
+    });
+
+    // ---------------------------------------------------------
+    // 3. WORKSHOP FLOOR, RECESSED BAY APRONS & SAFETY WALKWAYS
+    // ---------------------------------------------------------
+    const mainSlab = addPart(
+      envRoot,
+      new THREE.BoxGeometry(46, 1.0, 34),
+      mats.floor,
+      -3, -0.5, -2,
+      false, true
+    );
+    mainSlab.name = 'GarageFloor';
+
+    // Pedestrian safety corridor lines along z = 1.4 and leading to Upgrade Kiosk (x = -13, z = 3)
+    addPart(envRoot, new THREE.BoxGeometry(36, 0.015, 0.14), mats.lanePaint, -0.5, 0.008, 1.65, false, false);
+    addPart(envRoot, new THREE.BoxGeometry(0.14, 0.015, 6.2), mats.lanePaint, -10.2, 0.008, 3.0, false, false);
+
+    // 3 Bay Service Pits / Drainage Grates & Floor Number Stencils
+    const bayPositions = [-3.5, 4.5, 12.5];
+    bayPositions.forEach((bx, idx) => {
+      // Hazard border frame around each hydraulic lift bay
+      addPart(envRoot, new THREE.BoxGeometry(4.9, 0.02, 0.18), mats.safetyAmber, bx, 0.01, -8.1, false, true);
+      addPart(envRoot, new THREE.BoxGeometry(4.9, 0.02, 0.18), mats.safetyAmber, bx, 0.01, -1.9, false, true);
+      addPart(envRoot, new THREE.BoxGeometry(0.18, 0.02, 6.38), mats.safetyAmber, bx - 2.36, 0.01, -5.0, false, true);
+      addPart(envRoot, new THREE.BoxGeometry(0.18, 0.02, 6.38), mats.safetyAmber, bx + 2.36, 0.01, -5.0, false, true);
+
+      // Center steel oil-drainage floor grate between the lift rails
+      addPart(envRoot, new THREE.BoxGeometry(1.75, 0.025, 4.8), mats.grate, bx, 0.012, -5.0, false, true);
+
+      // Painted "BAY 01 / 02 / 03" floor stencil pad at bay entrance
+      const bayStencilTex = this._createProceduralCanvasTex(256, 96, (ctx, w, h) => {
+        ctx.fillStyle = '#1e293b';
+        ctx.fillRect(0, 0, w, h);
+        ctx.strokeStyle = '#f59e0b';
+        ctx.lineWidth = 6;
+        ctx.strokeRect(4, 4, w - 8, h - 8);
+        ctx.fillStyle = '#f8fafc';
+        ctx.font = '800 44px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(`BAY 0${idx + 1}`, w / 2, h / 2 + 2);
       });
-      this.scene.add(garageGLB);
-      this._freezeStatic(garageGLB);
-      // Register solid colliders for every garage structure mesh (walls, trim, beams, tool chests, all 6 lift posts)
-      this._addStaticCollidersFrom(garageGLB, new Set(['GarageFloor']));
-    } else {
-      const floor = new THREE.Mesh(
-        new THREE.BoxGeometry(46, 1, 34),
-        new THREE.MeshLambertMaterial({ map: this.resources.textures.floor })
-      );
-      floor.position.set(-3, -0.5, -2);
-      floor.receiveShadow = true;
-      this.scene.add(floor);
-      this._freezeStatic(floor);
-      // Fallback perimeter walls
-      this.staticColliders.push(
-        { minX: -26, maxX: 20, minY: 0, maxY: 7.5, minZ: -19, maxZ: -18, dx: 0, dy: 0, dz: 0, active: true, tag: 'BackWall' },
-        { minX: -26, maxX: -25, minY: 0, maxY: 7.5, minZ: -19, maxZ: 15, dx: 0, dy: 0, dz: 0, active: true, tag: 'LeftWall' },
-        { minX: 19, maxX: 20, minY: 0, maxY: 7.5, minZ: -19, maxZ: 15, dx: 0, dy: 0, dz: 0, active: true, tag: 'RightWall' }
-      );
+      const stencilMat = new THREE.MeshBasicMaterial({
+        map: bayStencilTex,
+        polygonOffset: true,
+        polygonOffsetFactor: -1,
+        polygonOffsetUnits: -1
+      });
+      addPart(envRoot, new THREE.BoxGeometry(2.6, 0.018, 0.95), stencilMat, bx, 0.009, -0.75, false, false);
+    });
+
+    // ---------------------------------------------------------
+    // 4. MULTI-TIER ARCHITECTURAL WALLS, COLUMNS & WINDOWS
+    // ---------------------------------------------------------
+    // Back Wall (z ∈ [-19, -18], x ∈ [-26, 20], total height 9.0m)
+    addPart(envRoot, new THREE.BoxGeometry(46, 3.5, 1.0), mats.lowerWall, -3, 1.75, -18.5, true, true);
+    addPart(envRoot, new THREE.BoxGeometry(45.2, 0.42, 1.08), mats.hazardStrip, -3, 3.65, -18.48, false, true);
+    addPart(envRoot, new THREE.BoxGeometry(46, 5.2, 0.95), mats.upperCladding, -3, 6.4, -18.52, true, true);
+    this._addColliderBox(-26, 20, 0, 9.0, -19.0, -18.0, 'BackWall');
+
+    // Left (West) Wall (x ∈ [-26, -25], z ∈ [-19, 15], total height 9.0m)
+    addPart(envRoot, new THREE.BoxGeometry(1.0, 3.5, 34), mats.lowerWall, -25.5, 1.75, -2, true, true);
+    addPart(envRoot, new THREE.BoxGeometry(1.08, 0.42, 33.4), mats.hazardStrip, -25.48, 3.65, -2, false, true);
+    addPart(envRoot, new THREE.BoxGeometry(0.95, 5.2, 34), mats.upperCladding, -25.52, 6.4, -2, true, true);
+    this._addColliderBox(-26.0, -25.0, 0, 9.0, -19.0, 15.0, 'LeftWall');
+
+    // Right (East) Wall (x ∈ [19, 20], z ∈ [-19, 15], total height 9.0m)
+    addPart(envRoot, new THREE.BoxGeometry(1.0, 3.5, 34), mats.lowerWall, 19.5, 1.75, -2, true, true);
+    addPart(envRoot, new THREE.BoxGeometry(1.08, 0.42, 33.4), mats.hazardStrip, 19.48, 3.65, -2, false, true);
+    addPart(envRoot, new THREE.BoxGeometry(0.95, 5.2, 34), mats.upperCladding, 19.52, 6.4, -2, true, true);
+    this._addColliderBox(19.0, 20.0, 0, 9.0, -19.0, 15.0, 'RightWall');
+
+    // Structural Steel H-Columns along Back, Left & Right walls
+    const backColGeo = new THREE.BoxGeometry(0.55, 9.0, 0.65);
+    [-24.6, -16.0, -7.5, 0.5, 8.5, 18.6].forEach((cx) => {
+      addPart(envRoot, backColGeo, mats.darkSteel, cx, 4.5, -17.95, true, true);
+      this._addColliderBox(cx - 0.28, cx + 0.28, 0, 9.0, -18.3, -17.62, 'BackColumn');
+    });
+
+    const sideColGeo = new THREE.BoxGeometry(0.65, 9.0, 0.55);
+    [-14.5, -7.0, 0.5, 8.0].forEach((cz) => {
+      addPart(envRoot, sideColGeo, mats.darkSteel, -24.92, 4.5, cz, true, true);
+      addPart(envRoot, sideColGeo, mats.darkSteel, 18.92, 4.5, cz, true, true);
+      this._addColliderBox(18.6, 19.25, 0, 9.0, cz - 0.28, cz + 0.28, 'EastColumn');
+    });
+
+    // Framed Industrial Clerestory Windows on East Wall & Back Wall
+    [-10.8, -3.2, 4.2].forEach((wz) => {
+      addPart(envRoot, new THREE.BoxGeometry(0.28, 2.2, 5.2), mats.darkSteel, 18.96, 6.5, wz, false, false);
+      addPart(envRoot, new THREE.BoxGeometry(0.14, 1.85, 4.8), mats.windowGlow, 18.88, 6.5, wz, false, false);
+      addPart(envRoot, new THREE.BoxGeometry(0.22, 1.9, 0.12), mats.darkSteel, 18.85, 6.5, wz - 1.2, false, false);
+      addPart(envRoot, new THREE.BoxGeometry(0.22, 1.9, 0.12), mats.darkSteel, 18.85, 6.5, wz + 1.2, false, false);
+    });
+
+    [-20.3, -11.7, 13.5].forEach((wx) => {
+      addPart(envRoot, new THREE.BoxGeometry(5.6, 1.95, 0.28), mats.darkSteel, wx, 6.7, -17.98, false, false);
+      addPart(envRoot, new THREE.BoxGeometry(5.2, 1.6, 0.14), mats.windowGlow, wx, 6.7, -17.9, false, false);
+    });
+
+    // ---------------------------------------------------------
+    // 5. FRONT FACADE PORTAL, ROLLED-UP BAY DOORS & CANOPY
+    // ---------------------------------------------------------
+    // Front structural piers positioned strictly between car lanes (lanes at x = -3.5, 4.5, 12.5)
+    const frontPiers = [
+      { x: -24.6, w: 1.6, tag: 'FrontPier_West' },
+      { x: -15.9, w: 1.2, tag: 'FrontPier_Showroom' },
+      { x: 0.5,   w: 0.72, tag: 'FrontPier_Bay01' },
+      { x: 8.5,   w: 0.72, tag: 'FrontPier_Bay12' },
+      { x: 18.6,  w: 1.6, tag: 'FrontPier_East' }
+    ];
+    frontPiers.forEach((p) => {
+      addPart(envRoot, new THREE.BoxGeometry(p.w, 9.0, 0.85), mats.darkSteel, p.x, 4.5, 14.55, true, true);
+      addPart(envRoot, new THREE.BoxGeometry(p.w + 0.08, 1.1, 0.92), mats.safetyAmber, p.x, 0.55, 14.55, false, true);
+      this._addColliderBox(p.x - p.w * 0.5, p.x + p.w * 0.5, 0, 9.0, 14.12, 14.98, p.tag);
+    });
+
+    // West Wing glazed showroom front window wall (x ∈ [-23.8, -16.5], z = 14.55)
+    addPart(envRoot, new THREE.BoxGeometry(7.3, 1.1, 0.75), mats.lowerWall, -20.25, 0.55, 14.55, true, true);
+    addPart(envRoot, new THREE.BoxGeometry(7.1, 3.8, 0.18), mats.skylight, -20.25, 3.0, 14.55, false, false);
+    addPart(envRoot, new THREE.BoxGeometry(0.16, 3.8, 0.28), mats.darkSteel, -20.25, 3.0, 14.55, false, false);
+    this._addColliderBox(-23.9, -16.5, 0, 5.2, 14.15, 14.95, 'ShowroomFrontWall');
+
+    // Overhead Front Fascia Header Beam (y = 5.3..9.0m, clear for all incoming/exiting trucks & cars)
+    addPart(envRoot, new THREE.BoxGeometry(46, 3.7, 0.95), mats.upperCladding, -3, 7.15, 14.55, true, true);
+    addPart(envRoot, new THREE.BoxGeometry(46.2, 0.36, 1.15), mats.safetyAmber, -3, 5.3, 14.55, false, true);
+    this._addColliderBox(-26, 20, 5.15, 9.0, 14.08, 15.02, 'FrontHeaderBeam');
+
+    // 3 Rolled-Up Sectional Garage Door Drums tucked above Bay 1, Bay 2, Bay 3 entrances
+    bayPositions.forEach((bx) => {
+      const doorDrum = addPart(envRoot, new THREE.BoxGeometry(6.6, 0.85, 0.75), mats.brushedSteel, bx, 5.55, 14.05, true, true);
+      doorDrum.name = 'RolledBayDoor';
+      addPart(envRoot, new THREE.BoxGeometry(6.5, 0.22, 0.82), mats.hazardStrip, bx, 5.12, 14.05, false, true);
+    });
+
+    // Exterior Cantilevered Entrance Canopy & Marquee Sign on Front Facade
+    addPart(envRoot, new THREE.BoxGeometry(36, 0.32, 2.2), mats.darkSteel, 1.5, 5.45, 15.9, true, true);
+
+    // ---------------------------------------------------------
+    // 6. TRUSSED INDUSTRIAL ROOF, SKYLIGHTS, LED BAYS & HVAC
+    // ---------------------------------------------------------
+    // Perimeter Roof Parapet & Roof Deck strips (with 2 long translucent skylight bays)
+    addPart(envRoot, new THREE.BoxGeometry(46.4, 0.45, 7.5), mats.darkSteel, -3, 9.0, -15.25, true, true);
+    addPart(envRoot, new THREE.BoxGeometry(46.4, 0.32, 4.8), mats.skylight, -3, 9.05, -9.1, false, false);
+    addPart(envRoot, new THREE.BoxGeometry(46.4, 0.45, 8.2), mats.darkSteel, -3, 9.0, -2.6, true, true);
+    addPart(envRoot, new THREE.BoxGeometry(46.4, 0.32, 4.8), mats.skylight, -3, 9.05, 3.9, false, false);
+    addPart(envRoot, new THREE.BoxGeometry(46.4, 0.45, 8.8), mats.darkSteel, -3, 9.0, 10.7, true, true);
+
+    // 5 Heavy Steel Roof Trusses with bottom chord, top chord & vertical web struts (y = 7.85..8.85m)
+    const trussZ = [-14.5, -7.8, -1.0, 5.8, 12.4];
+    trussZ.forEach((tz) => {
+      addPart(envRoot, new THREE.BoxGeometry(45.0, 0.28, 0.38), mats.midSteel, -3, 7.95, tz, true, true);
+      addPart(envRoot, new THREE.BoxGeometry(45.0, 0.24, 0.38), mats.darkSteel, -3, 8.72, tz, false, true);
+      for (let sx = -21; sx <= 15; sx += 6) {
+        addPart(envRoot, new THREE.BoxGeometry(0.22, 0.76, 0.28), mats.midSteel, sx, 8.34, tz, false, false);
+      }
+      // 4 Suspended High-Bay LED Light Fixtures per truss
+      [-19.5, -3.5, 4.5, 12.5].forEach((lx) => {
+        addPart(envRoot, new THREE.BoxGeometry(2.4, 0.14, 0.52), mats.darkSteel, lx, 7.76, tz, false, false);
+        addPart(envRoot, new THREE.BoxGeometry(2.2, 0.06, 0.38), mats.ledLight, lx, 7.68, tz, false, false);
+      });
+    });
+
+    // Overhead Galvanized Spiral HVAC Ventilation Duct running along z = -11.5
+    const hvacGeo = new THREE.CylinderGeometry(0.48, 0.48, 43.5, 14);
+    hvacGeo.rotateZ(Math.PI / 2);
+    addPart(envRoot, hvacGeo, mats.brushedSteel, -3, 8.25, -11.5, false, false);
+
+    // ---------------------------------------------------------
+    // 7. COMPOSITE 2-POST HYDRAULIC LIFT GANTRIES (3 BAYS)
+    // ---------------------------------------------------------
+    bayPositions.forEach((bx, idx) => {
+      [-2.1, 2.1].forEach((offset, sideIdx) => {
+        const px = bx + offset;
+        const pz = -5.0;
+        const sign = sideIdx === 0 ? -1 : 1;
+
+        // Bolted floor baseplate
+        addPart(envRoot, new THREE.BoxGeometry(0.76, 0.14, 0.76), mats.darkSteel, px, 0.07, pz, true, true);
+        // Main heavy hydraulic column
+        addPart(envRoot, new THREE.BoxGeometry(0.48, 4.75, 0.48), mats.hazardPost, px, 2.38, pz, true, true);
+        // Inner vertical carriage guide channel
+        addPart(envRoot, new THREE.BoxGeometry(0.14, 4.5, 0.24), mats.darkSteel, px - sign * 0.22, 2.35, pz, false, true);
+        // Side hydraulic pump motor & control box on outer face of left post
+        if (sideIdx === 0) {
+          addPart(envRoot, new THREE.BoxGeometry(0.28, 0.72, 0.34), mats.crimsonMetal, px - 0.34, 1.55, pz, true, true);
+          addPart(envRoot, new THREE.BoxGeometry(0.12, 1.8, 0.12), mats.brushedSteel, px - 0.3, 2.75, pz, false, false);
+        } else {
+          // Pneumatic air-reel box on outer face of right post
+          addPart(envRoot, new THREE.BoxGeometry(0.24, 0.48, 0.36), mats.safetyAmber, px + 0.32, 1.65, pz, true, true);
+        }
+
+        // Solid collider for each hydraulic lift post
+        this._addColliderBox(px - 0.32, px + 0.32, 0, 4.85, pz - 0.32, pz + 0.32, `Bay${idx}_Post${sideIdx}`);
+      });
+
+      // Overhead Cable-Equalizer Gantry Crossbeam connecting the two posts at y = 4.65m (walkable clearance underneath)
+      addPart(envRoot, new THREE.BoxGeometry(4.85, 0.32, 0.44), mats.darkSteel, bx, 4.68, -5.0, true, true);
+      addPart(envRoot, new THREE.BoxGeometry(4.7, 0.12, 0.48), mats.safetyAmber, bx, 4.88, -5.0, false, true);
+      this._addColliderBox(bx - 2.42, bx + 2.42, 4.52, 4.95, -5.24, -4.76, `Bay${idx}_GantryBeam`);
+    });
+
+    // ---------------------------------------------------------
+    // 8. WEST WING MEZZANINE DECK, WALKABLE STAIRS & SHOWROOM
+    // ---------------------------------------------------------
+    // Elevated Steel Mezzanine Deck (x ∈ [-25.0, -16.8], z ∈ [-18.0, -7.2], top surface at y = 3.60m)
+    addPart(envRoot, new THREE.BoxGeometry(8.2, 0.34, 10.8), mats.midSteel, -20.9, 3.43, -12.6, true, true);
+    addPart(envRoot, new THREE.BoxGeometry(8.24, 0.18, 10.84), mats.hazardStrip, -20.9, 3.52, -12.6, false, true);
+    this._addColliderBox(-25.0, -16.8, 3.26, 3.60, -18.0, -7.2, 'MezzanineDeck');
+
+    // 4 Mezzanine Support Columns (ground to y = 3.6m)
+    const mezzCols = [
+      [-17.1, -17.5],
+      [-17.1, -12.5],
+      [-17.1, -7.5],
+      [-21.5, -7.5]
+    ];
+    mezzCols.forEach(([mcx, mcz], idx) => {
+      addPart(envRoot, new THREE.BoxGeometry(0.45, 3.5, 0.45), mats.darkSteel, mcx, 1.75, mcz, true, true);
+      addPart(envRoot, new THREE.BoxGeometry(0.54, 0.8, 0.54), mats.hazardPost, mcx, 0.4, mcz, false, true);
+      this._addColliderBox(mcx - 0.25, mcx + 0.25, 0, 3.5, mcz - 0.25, mcz + 0.25, `MezzCol_${idx}`);
+    });
+
+    // Mezzanine Safety Handrails along East edge (x = -16.95) & South edge (z = -7.35, leaving stair opening at x ∈ [-24.8, -22.2])
+    addPart(envRoot, new THREE.BoxGeometry(0.14, 1.05, 10.6), mats.safetyAmber, -16.95, 4.12, -12.6, true, true);
+    this._addColliderBox(-17.1, -16.8, 3.6, 4.7, -18.0, -7.2, 'MezzRail_East');
+
+    addPart(envRoot, new THREE.BoxGeometry(5.1, 1.05, 0.14), mats.safetyAmber, -19.45, 4.12, -7.32, true, true);
+    this._addColliderBox(-22.0, -16.8, 3.6, 4.7, -7.45, -7.2, 'MezzRail_South');
+
+    // Supervisor Desk & Blueprint Board on top of the Mezzanine Deck
+    addPart(envRoot, new THREE.BoxGeometry(3.2, 0.85, 1.2), mats.cobaltMetal, -20.5, 4.02, -15.8, true, true);
+    addPart(envRoot, new THREE.BoxGeometry(1.1, 0.72, 0.16), mats.windowGlow, -20.5, 4.82, -16.1, false, false);
+    this._addColliderBox(-22.1, -18.9, 3.6, 4.55, -16.4, -15.2, 'MezzSupervisorDesk');
+
+    // Walkable 12-Step Steel Staircase along West Wall (x ∈ [-24.8, -22.2], z from -0.6 to -7.2, 0.30m rise per step!)
+    for (let s = 0; s < 12; s++) {
+      const stepTopY = (s + 1) * 0.30;
+      const stepMinZ = -0.6 - (s + 1) * 0.55;
+      const stepMaxZ = -0.6 - s * 0.55;
+      const stepCenterZ = (stepMinZ + stepMaxZ) * 0.5;
+      addPart(envRoot, new THREE.BoxGeometry(2.5, stepTopY, 0.55), mats.brushedSteel, -23.5, stepTopY * 0.5, stepCenterZ, true, true);
+      this._addColliderBox(-24.75, -22.25, 0, stepTopY, stepMinZ, stepMaxZ, `MezzStair_${s}`);
     }
+    // Outer Stair Stringer / Guardrail along x = -22.15 so player stays smoothly aligned on stairs
+    addPart(envRoot, new THREE.BoxGeometry(0.16, 1.1, 6.6), mats.safetyAmber, -22.15, 2.2, -3.9, true, true);
+    this._addColliderBox(-22.25, -22.05, 0, 3.8, -7.2, -0.6, 'MezzStairRail');
 
-    // Crisp Garage Sign Board
-    const signCanvas = document.createElement('canvas');
-    signCanvas.width = 640;
-    signCanvas.height = 128;
-    const ctx = signCanvas.getContext('2d');
-    ctx.fillStyle = '#0e1420';
-    ctx.fillRect(0, 0, 640, 128);
-    ctx.strokeStyle = '#f59e0b';
-    ctx.lineWidth = 7;
-    ctx.strokeRect(7, 7, 626, 114);
-    ctx.fillStyle = '#f8fafc';
-    ctx.font = '800 44px sans-serif';
-    ctx.textAlign = 'center';
-    ctx.fillText('CAR REPAIR TYCOON', 320, 74);
-    ctx.fillStyle = '#f59e0b';
-    ctx.font = '700 18px sans-serif';
-    ctx.fillText('VOLCAN AUTO GARAGE · 3-BAY SERVICE', 320, 104);
+    // Ground-Level Under-Mezzanine Parts Storage & Diagnostic Workbench (x ∈ [-24.6, -18.0], z ∈ [-17.4, -14.8])
+    addPart(envRoot, new THREE.BoxGeometry(5.6, 2.5, 1.5), mats.darkSteel, -21.2, 1.25, -16.8, true, true);
+    addPart(envRoot, new THREE.BoxGeometry(5.4, 0.14, 1.4), mats.safetyAmber, -21.2, 1.3, -16.8, false, true);
+    addPart(envRoot, new THREE.BoxGeometry(5.4, 0.14, 1.4), mats.safetyAmber, -21.2, 2.4, -16.8, false, true);
+    addPart(envRoot, new THREE.BoxGeometry(1.4, 0.9, 1.1), mats.crimsonMetal, -22.6, 0.45, -16.8, true, true);
+    addPart(envRoot, new THREE.BoxGeometry(1.4, 0.9, 1.1), mats.cobaltMetal, -19.8, 0.45, -16.8, true, true);
+    this._addColliderBox(-24.0, -18.4, 0, 2.6, -17.6, -16.0, 'UnderMezzRack');
 
-    const signTex = new THREE.CanvasTexture(signCanvas);
-    signTex.encoding = THREE.sRGBEncoding;
+    // VIP Showroom Checkered Display Platform & Dyno Console in Front-West Corner (x ∈ [-24.4, -17.4], z ∈ [4.2, 12.8])
+    addPart(envRoot, new THREE.BoxGeometry(6.8, 0.22, 8.4), mats.checker, -20.9, 0.11, 8.5, false, true);
+    addPart(envRoot, new THREE.BoxGeometry(7.0, 0.24, 0.22), mats.safetyAmber, -20.9, 0.12, 4.2, false, true);
+    addPart(envRoot, new THREE.BoxGeometry(0.22, 0.24, 8.6), mats.safetyAmber, -17.4, 0.12, 8.5, false, true);
+    this._addColliderBox(-24.4, -17.4, 0, 0.22, 4.2, 12.8, 'VIPShowroomPlatform');
+
+    // Showroom Service Counter & Display Rack along West Wall (x ∈ [-24.6, -22.8], z ∈ [5.5, 11.5])
+    addPart(envRoot, new THREE.BoxGeometry(1.6, 1.15, 5.4), mats.crimsonMetal, -23.7, 0.58, 8.5, true, true);
+    addPart(envRoot, new THREE.BoxGeometry(1.75, 0.14, 5.6), mats.brushedSteel, -23.65, 1.2, 8.5, true, true);
+    this._addColliderBox(-24.6, -22.75, 0, 1.28, 5.7, 11.3, 'ShowroomCounter');
+
+    // ---------------------------------------------------------
+    // 9. BACK WALL & EAST WALL WORKSHOP EQUIPMENT LINEUP
+    // ---------------------------------------------------------
+    // Multi-Part Rolling Mechanic Tool Chests (Left at x = -10.5, Center-Right at x = 8.5, z = -16.9)
+    [-10.5, 8.5].forEach((tx, idx) => {
+      // Main cabinet body
+      addPart(envRoot, new THREE.BoxGeometry(3.4, 1.85, 1.45), mats.crimsonMetal, tx, 0.95, -16.95, true, true);
+      // Stainless worktop & drawer trim strips
+      addPart(envRoot, new THREE.BoxGeometry(3.5, 0.14, 1.55), mats.brushedSteel, tx, 1.92, -16.95, true, true);
+      for (let dy = 0.45; dy <= 1.55; dy += 0.36) {
+        addPart(envRoot, new THREE.BoxGeometry(3.1, 0.08, 0.08), mats.brushedSteel, tx, dy, -16.2, false, false);
+      }
+      // Pegboard backing panel on wall above chest
+      addPart(envRoot, new THREE.BoxGeometry(3.4, 1.6, 0.16), mats.darkSteel, tx, 2.85, -17.88, false, true);
+      this._addColliderBox(tx - 1.75, tx + 1.75, 0, 2.0, -17.75, -16.15, `ToolChest_${idx}`);
+    });
+
+    // Heavy Industrial Air Compressor Station (x = 0.5, z = -16.85)
+    const compTankGeo = new THREE.CylinderGeometry(0.62, 0.62, 2.6, 14);
+    compTankGeo.rotateZ(Math.PI / 2);
+    addPart(envRoot, compTankGeo, mats.cobaltMetal, 0.5, 0.92, -16.85, true, true);
+    addPart(envRoot, new THREE.BoxGeometry(2.2, 0.32, 1.1), mats.darkSteel, 0.5, 0.16, -16.85, true, true);
+    addPart(envRoot, new THREE.BoxGeometry(0.95, 0.72, 0.75), mats.brushedSteel, 0.15, 1.82, -16.85, true, true);
+    addPart(envRoot, new THREE.BoxGeometry(0.55, 0.55, 0.65), mats.safetyAmber, 0.95, 1.72, -16.85, true, true);
+    this._addColliderBox(-0.85, 1.85, 0, 2.25, -17.6, -16.1, 'AirCompressor');
+
+    // East Wall Tire Rack & Wheel Balancer Station (x = 17.8, z = -12.0 and z = -4.5)
+    addPart(envRoot, new THREE.BoxGeometry(1.5, 3.1, 5.2), mats.darkSteel, 18.05, 1.55, -12.2, true, true);
+    addPart(envRoot, new THREE.BoxGeometry(1.55, 0.14, 5.1), mats.safetyAmber, 18.05, 1.25, -12.2, false, true);
+    addPart(envRoot, new THREE.BoxGeometry(1.55, 0.14, 5.1), mats.safetyAmber, 18.05, 2.45, -12.2, false, true);
+    const tireGeo = new THREE.CylinderGeometry(0.46, 0.46, 0.36, 14);
+    tireGeo.rotateX(Math.PI / 2);
+    for (let tz = -14.1; tz <= -10.3; tz += 0.95) {
+      addPart(envRoot, tireGeo, mats.rubberTire, 17.95, 0.68, tz, true, true);
+      addPart(envRoot, tireGeo, mats.rubberTire, 17.95, 1.85, tz, true, true);
+    }
+    this._addColliderBox(17.2, 19.0, 0, 3.15, -14.85, -9.55, 'EastTireRack');
+
+    // East Wall Oil Drum Spill Pallet & Fluid Containment Station (x = 17.85, z = 3.5)
+    addPart(envRoot, new THREE.BoxGeometry(1.75, 0.28, 3.4), mats.safetyAmber, 17.95, 0.14, 3.5, true, true);
+    const drumGeo = new THREE.CylinderGeometry(0.44, 0.44, 1.32, 14);
+    addPart(envRoot, drumGeo, mats.cobaltMetal, 17.95, 0.94, 2.45, true, true);
+    addPart(envRoot, drumGeo, mats.crimsonMetal, 17.95, 0.94, 3.5, true, true);
+    addPart(envRoot, drumGeo, mats.emeraldMetal, 17.95, 0.94, 4.55, true, true);
+    this._addColliderBox(17.05, 19.0, 0, 1.65, 1.75, 5.25, 'EastOilDrums');
+
+    this.scene.add(envRoot);
+    this._freezeStatic(envRoot);
+
+    // ---------------------------------------------------------
+    // 10. ILLUMINATED MAIN BACKBOARD MARQUEE & EXTERIOR FASCIA SIGN
+    // ---------------------------------------------------------
+    const signTex = this._createProceduralCanvasTex(768, 160, (ctx, w, h) => {
+      ctx.fillStyle = '#0b111e';
+      ctx.fillRect(0, 0, w, h);
+      ctx.strokeStyle = '#f59e0b';
+      ctx.lineWidth = 8;
+      ctx.strokeRect(8, 8, w - 16, h - 16);
+      ctx.fillStyle = '#38bdf8';
+      ctx.fillRect(22, 22, 10, h - 44);
+      ctx.fillRect(w - 32, 22, 10, h - 44);
+      ctx.fillStyle = '#f8fafc';
+      ctx.font = '800 52px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('VOLCAN AUTO WORKS', w / 2, 82);
+      ctx.fillStyle = '#f59e0b';
+      ctx.font = '700 22px sans-serif';
+      ctx.fillText('3-BAY HYDRAULIC SERVICE · DYNO & PERFORMANCE TUNING', w / 2, 124);
+    });
     const signGLB = this.resources.cloneGLB('garage_sign.glb');
     signTex.flipY = !signGLB;
     signTex.needsUpdate = true;
     const signMat = new THREE.MeshBasicMaterial({ map: signTex });
-    let signBoard;
-    if (signGLB) {
-      signBoard = signGLB;
-      signBoard.traverse((c) => { if (c.isMesh) c.material = signMat; });
-    } else {
-      signBoard = new THREE.Mesh(new THREE.BoxGeometry(16, 2.8, 0.3), signMat);
-    }
-    signBoard.position.set(-2, 5.5, -17.8);
-    this.scene.add(signBoard);
-    this._freezeStatic(signBoard);
-    this._addStaticCollidersFrom(signBoard);
+
+    const buildMarqueeSign = () => {
+      const cloned = this.resources.cloneGLB('garage_sign.glb');
+      if (cloned) {
+        cloned.traverse((c) => {
+          if (!c.isMesh) return;
+          c.material = c.name === 'SignFrame' ? mats.darkSteel : signMat;
+          c.castShadow = true;
+        });
+        return cloned;
+      }
+      return new THREE.Mesh(new THREE.BoxGeometry(16.0, 2.8, 0.32), signMat);
+    };
+
+    // Interior Back Wall Marquee Sign Board
+    const interiorSign = buildMarqueeSign();
+    interiorSign.position.set(1.5, 6.25, -17.8);
+    this.scene.add(interiorSign);
+    this._freezeStatic(interiorSign);
+    this._addColliderBox(-6.75, 9.75, 4.8, 7.7, -18.0, -17.6, 'InteriorSignBoard');
+
+    // Exterior Front Fascia Marquee Sign Board
+    const exteriorSign = buildMarqueeSign();
+    exteriorSign.position.set(1.5, 7.2, 15.1);
+    this.scene.add(exteriorSign);
+    this._freezeStatic(exteriorSign);
   }
 
   _createFlippedFaceTexture(faceId) {
@@ -817,6 +1298,10 @@ class CarRepairTycoonGame {
   _setupBays() {
     const bayX = [-3.5, 4.5, 12.5];
     const sharedRailMat = new THREE.MeshLambertMaterial({ map: this.resources.textures.hazard });
+    const crossBeamMat = new THREE.MeshLambertMaterial({
+      color: 0x334155,
+      map: this.resources.textures.corrugatedMetal
+    });
     const beaconGeo = new THREE.BoxGeometry(3.2, 0.16, 0.22);
 
     bayX.forEach((xPos, idx) => {
@@ -830,7 +1315,7 @@ class CarRepairTycoonGame {
       if (liftGLB) {
         liftGLB.traverse((c) => {
           if (c.isMesh) {
-            c.material = sharedRailMat;
+            c.material = c.name === 'CrossBeam' ? crossBeamMat : sharedRailMat;
             c.castShadow = true;
             c.receiveShadow = true;
           }
@@ -939,10 +1424,18 @@ class CarRepairTycoonGame {
           child.material = bodyMat;
         } else if (child.name === 'Spoiler') {
           child.material = M.carbon;
+        } else if (child.name === 'Trim_Dark') {
+          child.material = M.trimDark;
+        } else if (child.name === 'Trim_Chrome') {
+          child.material = M.trimChrome;
+        } else if (child.name === 'Wheel_Rims') {
+          child.material = M.wheelRims;
         } else if (child.name === 'Cabin') {
           child.material = M.glass;
         } else if (child.name.startsWith('Headlight')) {
           child.material = M.headlight;
+        } else if (child.name.startsWith('Taillight')) {
+          child.material = M.taillight;
         } else if (child.name === 'Part_engine') {
           child.material = M.damaged;
           child.userData = { bayIndex: bay.index, partId: 'engine', fixed: false };
@@ -1881,8 +2374,8 @@ class CarRepairTycoonGame {
 
     clipAxis(tx, dx, -24.45, 18.45);
     clipAxis(tz, dz, -17.45, 22.0);
-    if (desiredZ < 14.5) {
-      clipAxis(ty, dy, 0.85, 6.95);
+    if (desiredZ < 14.2) {
+      clipAxis(ty, dy, 0.85, 7.55);
     }
 
     this.camera.position.set(
@@ -2831,8 +3324,12 @@ class CarRepairTycoonGame {
     if (dirty && this.instancedParticles) this.instancedParticles.instanceMatrix.needsUpdate = true;
 
     if (this.screenMode === 'MENU') {
-      this.camera.position.set(Math.sin(elapsed * 0.22) * 18, 11.5, Math.cos(elapsed * 0.22) * 18);
-      this.camera.lookAt(-2, 2, -4);
+      this.camera.position.set(
+        -2 + Math.sin(elapsed * 0.28) * 13.5,
+        5.3 + Math.cos(elapsed * 0.22) * 0.85,
+        10.2 + Math.cos(elapsed * 0.28) * 3.0
+      );
+      this.camera.lookAt(-1.5, 2.2, -6.5);
     } else {
       const camDamp = 1 - Math.exp(-14 * dt);
       const tgtDamp = 1 - Math.exp(-12 * dt);
