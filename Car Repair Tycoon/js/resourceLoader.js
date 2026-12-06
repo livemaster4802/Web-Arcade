@@ -77,7 +77,32 @@ class ResourceLoader {
       'car_sedan.glb',
       'car_hatch.glb',
       'car_truck.glb',
-      'car_super.glb'
+      'car_super.glb',
+      'prop_tool_chest.glb',
+      'prop_air_compressor.glb',
+      'prop_tire_rack.glb',
+      'prop_oil_drums.glb',
+      'smoke_puff.glb',
+      'city_diner.glb',
+      'city_patio_set.glb',
+      'city_cafe_chair.glb',
+      'city_park_bench.glb',
+      'city_house.glb',
+      'city_tower.glb',
+      'city_ferris_wheel.glb',
+      'city_fountain.glb',
+      'city_streetlamp.glb',
+      'city_tree.glb',
+      'city_grass_tuft.glb',
+      'city_flower.glb',
+      'city_forest_pine.glb',
+      'city_forest_oak.glb',
+      'city_cloud.glb',
+      'city_celestial.glb',
+      'traffic_sedan.glb',
+      'traffic_taxi.glb',
+      'traffic_sport.glb',
+      'traffic_truck.glb'
     ];
 
     const soundFiles = {
@@ -159,7 +184,7 @@ class ResourceLoader {
           tick(label);
           resolve(sceneObj);
         };
-        const timer = setTimeout(() => finish(null, `Prepared 3D model: ${file}`), 3000);
+        const timer = setTimeout(() => finish(null, `Prepared 3D model: ${file}`), 5500);
 
         gltfLoader.load(
           `${this.basePath}/models/${file}`,
@@ -215,6 +240,20 @@ class ResourceLoader {
   cloneGLB(filename) {
     const src = this.glbModels[filename];
     return src ? src.clone(true) : null;
+  }
+
+  getGLBGeometry(filename, nodeName = null) {
+    const src = this.glbModels[filename];
+    if (!src) return null;
+    if (nodeName) {
+      const target = src.getObjectByName(nodeName);
+      if (target && target.isMesh && target.geometry) return target.geometry;
+    }
+    let found = null;
+    src.traverse((child) => {
+      if (!found && child.isMesh && child.geometry) found = child.geometry;
+    });
+    return found;
   }
 
   async playSound(name) {
@@ -303,7 +342,39 @@ class ResourceLoader {
 
   _defaultGarageConfig() {
     return {
-      models: { garage: 'garage.glb', player: 'player.glb', liftRails: 'lift_rails.glb', upgradeTerminal: 'upgrade_terminal.glb', garageSign: 'garage_sign.glb', sparkParticle: 'spark_particle.glb' },
+      models: {
+        garage: 'garage.glb',
+        player: 'player.glb',
+        liftRails: 'lift_rails.glb',
+        upgradeTerminal: 'upgrade_terminal.glb',
+        garageSign: 'garage_sign.glb',
+        sparkParticle: 'spark_particle.glb',
+        toolChest: 'prop_tool_chest.glb',
+        airCompressor: 'prop_air_compressor.glb',
+        tireRack: 'prop_tire_rack.glb',
+        oilDrums: 'prop_oil_drums.glb',
+        smokePuff: 'smoke_puff.glb',
+        cityDiner: 'city_diner.glb',
+        cityPatioSet: 'city_patio_set.glb',
+        cityCafeChair: 'city_cafe_chair.glb',
+        cityParkBench: 'city_park_bench.glb',
+        cityHouse: 'city_house.glb',
+        cityTower: 'city_tower.glb',
+        cityFerrisWheel: 'city_ferris_wheel.glb',
+        cityFountain: 'city_fountain.glb',
+        cityStreetlamp: 'city_streetlamp.glb',
+        cityTree: 'city_tree.glb',
+        cityGrassTuft: 'city_grass_tuft.glb',
+        cityFlower: 'city_flower.glb',
+        cityForestPine: 'city_forest_pine.glb',
+        cityForestOak: 'city_forest_oak.glb',
+        cityCloud: 'city_cloud.glb',
+        cityCelestial: 'city_celestial.glb',
+        trafficSedan: 'traffic_sedan.glb',
+        trafficTaxi: 'traffic_taxi.glb',
+        trafficSport: 'traffic_sport.glb',
+        trafficTruck: 'traffic_truck.glb'
+      },
       vehicles: [
         { id: 'sedan', name: 'Metro Block Sedan', tier: 1, reward: 280, color: '#ef4444', file: 'car_sedan.glb' },
         { id: 'hatch', name: 'Turbo Brick Hatch', tier: 1, reward: 360, color: '#3b82f6', file: 'car_hatch.glb' },

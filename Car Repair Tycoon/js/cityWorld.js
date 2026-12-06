@@ -192,7 +192,25 @@ class CityWorld {
     });
   }
 
+  _applyGLBStyle(rootObj, styleMap) {
+    rootObj.traverse((child) => {
+      if (!child.isMesh) return;
+      const entry = styleMap[child.name];
+      if (entry) {
+        child.material = entry[0];
+        child.castShadow = entry[1];
+        child.receiveShadow = entry[2];
+      }
+    });
+  }
+
   build() {
+    // Source shared unit box geometry directly from city_tower.glb
+    const glbUnitBox = this.game && this.game.resources
+      ? this.game.resources.getGLBGeometry('city_tower.glb', 'Tower_Lobby')
+      : null;
+    if (glbUnitBox) this._unitBoxGeo = glbUnitBox;
+
     this._buildAtmosphereAndSky();
     this._buildTerrainAndRoads();
     this._buildRestaurant();
@@ -269,7 +287,8 @@ class CityWorld {
       `
     });
 
-    const skyDome = new THREE.Mesh(new THREE.SphereGeometry(320, 28, 18), skyMat);
+    const skyDomeGeo = this.game.resources.getGLBGeometry('city_celestial.glb', 'Sky_Dome') || new THREE.SphereGeometry(320, 28, 18);
+    const skyDome = new THREE.Mesh(skyDomeGeo, skyMat);
     skyDome.renderOrder = -10;
     this.skyGroup.add(skyDome);
 
@@ -339,8 +358,9 @@ class CityWorld {
       ctx.fillRect(0, 0, w, h);
     });
     this.sunMesh = new THREE.Group();
+    const sunCoreGeo = this.game.resources.getGLBGeometry('city_celestial.glb', 'Sun_Core') || new THREE.SphereGeometry(9.5, 16, 12);
     const sunCore = new THREE.Mesh(
-      new THREE.SphereGeometry(9.5, 16, 12),
+      sunCoreGeo,
       new THREE.MeshBasicMaterial({ color: 0xfffbeb, fog: false })
     );
     const sunSprite = new THREE.Sprite(
@@ -382,8 +402,9 @@ class CityWorld {
       ctx.fillRect(0, 0, w, h);
     });
     this.moonMesh = new THREE.Group();
+    const moonCoreGeo = this.game.resources.getGLBGeometry('city_celestial.glb', 'Moon_Core') || new THREE.SphereGeometry(8.2, 18, 14);
     const moonCore = new THREE.Mesh(
-      new THREE.SphereGeometry(8.2, 18, 14),
+      moonCoreGeo,
       new THREE.MeshBasicMaterial({ map: moonTex, fog: false })
     );
     const moonSprite = new THREE.Sprite(
@@ -399,26 +420,28 @@ class CityWorld {
     this.moonMesh.add(moonCore, moonSprite);
     this.skyGroup.add(this.moonMesh);
 
-    // High-altitude Stylized Drifting Clouds
+    // High-altitude Stylized Drifting Clouds loaded from city_cloud.glb
     this.cloudMat = new THREE.MeshBasicMaterial({
       color: 0xffffff,
       transparent: true,
       opacity: 0.88,
       fog: true
     });
-    const cloudPuffGeo = new THREE.BoxGeometry(1, 1, 1);
     for (let i = 0; i < 18; i++) {
-      const cg = new THREE.Group();
-      const puffs = 3 + (i % 3);
-      for (let p = 0; p < puffs; p++) {
-        const m = new THREE.Mesh(cloudPuffGeo, this.cloudMat);
-        const w = 10 + (p === 1 ? 8 : 2) + (i % 4) * 2;
-        const h = 2.8 + (p === 1 ? 1.8 : 0.4);
-        const d = 6 + (i % 3) * 2.5;
-        m.scale.set(w, h, d);
-        m.position.set((p - 1) * 7.5, p === 1 ? 1.4 : 0, ((p % 2) - 0.5) * 3.5);
+      const cg = this.game.resources.cloneGLB('city_cloud.glb') || new THREE.Group();
+      let hasMesh = false;
+      cg.traverse((c) => {
+        if (c.isMesh) {
+          c.material = this.cloudMat;
+          hasMesh = true;
+        }
+      });
+      if (!hasMesh) {
+        const m = new THREE.Mesh(this._unitBoxGeo, this.cloudMat);
+        m.scale.set(18, 4.2, 8.5);
         cg.add(m);
       }
+      cg.scale.set(0.84 + (i % 4) * 0.14, 0.86 + (i % 3) * 0.14, 0.85 + (i % 3) * 0.18);
       cg.position.set(
         -190 + (i * 23) % 380,
         66 + (i % 5) * 6.5,
@@ -578,39 +601,6 @@ class CityWorld {
     });
     this.nightMaterials.windows.push({ mat: dinerWinMat, dayEmissive: 0.18, nightEmissive: 1.15 });
 
-    // Main diner building footprint: 22m wide x 7.2m high x 14m deep
-    this._addBox(rest, 22, 2.2, 14, brickWarm, 0, 1.1, 0, true, true);
-    this._addBox(rest, 22.2, 4.4, 14.2, wallCream, 0, 4.4, 0, true, true);
-    this._addBox(rest, 23.0, 0.75, 15.0, trimDark, 0, 6.95, 0, true, true);
-    this._addBox(rest, 21.4, 0.4, 13.4, roofDark, 0, 7.45, 0, true, true);
-
-    // Rooftop kitchen exhaust hood & HVAC units
-    this._addBox(rest, 3.2, 1.4, 2.6, chromeMat, -5.5, 8.2, 2.2, true, true);
-    this._addBox(rest, 2.4, 1.0, 2.2, trimDark, 6.0, 8.0, 1.8, true, true);
-
-    // Panoramic front dining glass windows (facing -Z toward the Main Boulevard!)
-    [-6.6, 6.6].forEach((wx) => {
-      this._addBox(rest, 6.2, 3.2, 0.25, trimDark, wx, 3.5, -7.08, false, false);
-      this._addBox(rest, 5.7, 2.75, 0.3, dinerWinMat, wx, 3.5, -7.12, false, false);
-    });
-    // Side dining windows
-    [-11.1, 11.1].forEach((sx) => {
-      this._addBox(rest, 0.26, 2.9, 6.8, trimDark, sx, 3.5, -1.0, false, false);
-      this._addBox(rest, 0.3, 2.5, 6.3, dinerWinMat, sx, 3.5, -1.0, false, false);
-    });
-
-    // Double glass entrance vestibule
-    this._addBox(rest, 3.8, 3.6, 0.45, trimDark, 0, 1.8, -7.15, false, false);
-    this._addBox(rest, 3.2, 3.1, 0.5, dinerWinMat, 0, 1.65, -7.18, false, false);
-    this._addBox(rest, 0.14, 3.1, 0.56, chromeMat, 0, 1.65, -7.2, false, false);
-
-    // Striped Red & White Cantilevered Diner Awning across front facade
-    for (let i = 0; i < 11; i++) {
-      const ax = -10.0 + i * 2.0;
-      const stripe = this._addBox(rest, 2.02, 0.28, 3.1, i % 2 === 0 ? awningRed : awningWhite, ax, 5.25, -8.45, true, true);
-      stripe.rotation.x = -0.24;
-    }
-
     // Glowing Rooftop Marquee Sign ("SUNSET DINER & GRILL")
     const dinerSignTex = this._createCanvasTex(512, 128, (ctx, w, h) => {
       ctx.fillStyle = '#140b18';
@@ -627,46 +617,47 @@ class CityWorld {
       ctx.fillText('BURGERS · COFFEE · 24H GRILL', w / 2, 100);
     });
     const dinerSignMat = new THREE.MeshBasicMaterial({ map: dinerSignTex });
-    this._addBox(rest, 13.8, 3.1, 0.55, trimDark, 0, 8.95, -6.5, true, false);
-    const signFace = new THREE.Mesh(new THREE.PlaneGeometry(13.2, 2.7), dinerSignMat);
-    signFace.position.set(0, 8.95, -6.82);
-    signFace.rotation.y = Math.PI; // faces -Z toward garage!
-    rest.add(signFace);
-
-    // Outdoor Dining Patio Terrace in front of restaurant (Z = -13..-8) with Tables, Chairs & Umbrellas!
     const patioFloor = this._makeLambert('#b45309');
-    this._addBox(rest, 23.0, 0.14, 7.6, patioFloor, 0, 0.07, -11.2, false, true);
-    // Low wrought-iron patio rail posts
-    for (let rx = -11; rx <= 11; rx += 3.66) {
-      if (Math.abs(rx) < 2.2) continue; // leave walkway entrance open
-      this._addBox(rest, 0.14, 0.95, 0.14, trimDark, rx, 0.55, -14.8, false, true);
-    }
-    this._addBox(rest, 8.8, 0.1, 0.12, trimDark, -6.6, 0.96, -14.8, false, true);
-    this._addBox(rest, 8.8, 0.1, 0.12, trimDark, 6.6, 0.96, -14.8, false, true);
 
-    // 4 Patio Dining Sets (Round Cafe Table + 4 Cafe Chairs + Striped Umbrella)
+    // Load Sunset Diner architecture + patio terrace directly from city_diner.glb
+    const dinerGLB = this.game.resources.cloneGLB('city_diner.glb');
+    if (dinerGLB) {
+      this._applyGLBStyle(dinerGLB, {
+        Diner_Brick: [brickWarm, true, true],
+        Diner_Wall: [wallCream, true, true],
+        Diner_TrimCast: [trimDark, true, true],
+        Diner_TrimFlat: [trimDark, false, true],
+        Diner_Roof: [roofDark, true, true],
+        Diner_ChromeCast: [chromeMat, true, true],
+        Diner_ChromeFlat: [chromeMat, false, false],
+        Diner_Windows: [dinerWinMat, false, false],
+        Diner_AwningRed: [awningRed, true, true],
+        Diner_AwningWhite: [awningWhite, true, true],
+        Diner_SignFace: [dinerSignMat, false, false],
+        Diner_PatioFloor: [patioFloor, false, true]
+      });
+      rest.add(dinerGLB);
+    } else {
+      this._addBox(rest, 22, 7.0, 14, wallCream, 0, 3.5, 0, true, true);
+    }
+
+    // 4 Patio Dining Sets loaded from city_patio_set.glb + 4 Cafe Chairs from city_cafe_chair.glb
     const tableTopMat = this._makeLambert('#f8fafc');
     const chairWoodMat = this._makeLambert('#d97706');
     const umbColors = ['#ef4444', '#0ea5e9', '#f59e0b', '#10b981'];
     [-8.2, -4.1, 4.1, 8.2].forEach((tx, idx) => {
       const tz = -11.6;
-      // Table pedestal & round top
-      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.12, 1.05, 8), trimDark);
-      pole.position.set(tx, 0.62, tz);
-      rest.add(pole);
-      const top = new THREE.Mesh(new THREE.CylinderGeometry(0.85, 0.85, 0.08, 12), tableTopMat);
-      top.position.set(tx, 1.15, tz);
-      top.castShadow = true;
-      rest.add(top);
-
-      // Sun Umbrella
-      const umbPole = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 2.3, 6), chromeMat);
-      umbPole.position.set(tx, 2.25, tz);
-      rest.add(umbPole);
-      const umbTop = new THREE.Mesh(new THREE.ConeGeometry(1.55, 0.65, 8), this._makeLambert(umbColors[idx]));
-      umbTop.position.set(tx, 3.45, tz);
-      umbTop.castShadow = true;
-      rest.add(umbTop);
+      const patioSet = this.game.resources.cloneGLB('city_patio_set.glb');
+      if (patioSet) {
+        this._applyGLBStyle(patioSet, {
+          Patio_Pole: [trimDark, false, false],
+          Patio_TableTop: [tableTopMat, true, true],
+          Patio_UmbPole: [chromeMat, false, false],
+          Patio_UmbTop: [this._makeLambert(umbColors[idx]), true, true]
+        });
+        patioSet.position.set(tx, 0, tz);
+        rest.add(patioSet);
+      }
 
       // 4 Chairs placed around each table (registered as sit-able Sunset Diner seats)
       [[0, -1.25, 0], [0, 1.25, Math.PI], [-1.25, 0, Math.PI / 2], [1.25, 0, -Math.PI / 2]].forEach(([ox, oz, ry], cIdx) => {
@@ -697,35 +688,32 @@ class CityWorld {
   }
 
   _createCafeChair(seatMat, frameMat) {
-    const ch = new THREE.Group();
-    // Seat cushion/wood
-    this._addBox(ch, 0.56, 0.07, 0.54, seatMat, 0, 0.56, 0, false, true);
-    // Backrest panel
-    this._addBox(ch, 0.54, 0.48, 0.06, seatMat, 0, 0.86, -0.24, false, true);
-    // 4 slender steel legs
-    [[-0.22, -0.22], [0.22, -0.22], [-0.22, 0.22], [0.22, 0.22]].forEach(([lx, lz]) => {
-      this._addBox(ch, 0.055, 0.56, 0.055, frameMat, lx, 0.28, lz, false, false);
-    });
-    return ch;
+    const ch = this.game.resources.cloneGLB('city_cafe_chair.glb');
+    if (ch) {
+      this._applyGLBStyle(ch, {
+        Chair_Wood: [seatMat, false, true],
+        Chair_Frame: [frameMat, false, false]
+      });
+      return ch;
+    }
+    const fallback = new THREE.Group();
+    this._addBox(fallback, 0.56, 0.07, 0.54, seatMat, 0, 0.56, 0, false, true);
+    this._addBox(fallback, 0.54, 0.48, 0.06, seatMat, 0, 0.86, -0.24, false, true);
+    return fallback;
   }
 
   _createParkBench(woodMat, ironMat) {
-    const b = new THREE.Group();
-    // 2 horizontal wooden seat slats
-    this._addBox(b, 2.3, 0.07, 0.24, woodMat, 0, 0.58, 0.14, true, true);
-    this._addBox(b, 2.3, 0.07, 0.24, woodMat, 0, 0.58, -0.14, true, true);
-    // 2 angled wooden backrest slats
-    const back1 = this._addBox(b, 2.3, 0.18, 0.06, woodMat, 0, 0.92, -0.32, true, true);
-    back1.rotation.x = -0.18;
-    const back2 = this._addBox(b, 2.3, 0.18, 0.06, woodMat, 0, 1.15, -0.36, true, true);
-    back2.rotation.x = -0.18;
-    // Wrought-iron end frames & armrests
-    [-0.98, 0.98].forEach((fx) => {
-      this._addBox(b, 0.08, 0.58, 0.08, ironMat, fx, 0.29, 0.22, false, true);
-      this._addBox(b, 0.08, 1.12, 0.08, ironMat, fx, 0.56, -0.28, false, true);
-      this._addBox(b, 0.09, 0.07, 0.62, ironMat, fx, 0.78, -0.02, false, true);
-    });
-    return b;
+    const b = this.game.resources.cloneGLB('city_park_bench.glb');
+    if (b) {
+      this._applyGLBStyle(b, {
+        Bench_Wood: [woodMat, true, true],
+        Bench_Iron: [ironMat, false, true]
+      });
+      return b;
+    }
+    const fallback = new THREE.Group();
+    this._addBox(fallback, 2.3, 0.12, 0.52, woodMat, 0, 0.58, 0, true, true);
+    return fallback;
   }
 
   /* =========================================================
@@ -768,52 +756,26 @@ class CityWorld {
       const trimMat = this._makeLambert(s.trim);
       const doorMat = this._makeLambert(s.door);
 
-      // Foundation plinth
-      this._addBox(house, s.w + 0.5, 0.55, s.d + 0.5, porchMat, 0, 0.275, 0, true, true);
-      // Main 2-story house body
-      this._addBox(house, s.w, s.h, s.d, wallMat, 0, 0.55 + s.h * 0.5, 0, true, true);
-
-      // Pitched triangular gable roof (extruded prism via CylinderGeometry(3) or angled roof slabs)
-      const roofH = 3.6;
-      const slopeLen = Math.hypot(s.d * 0.5 + 0.85, roofH);
-      const slopeAng = Math.atan2(roofH, s.d * 0.5 + 0.85);
-      const roofFront = this._addBox(house, s.w + 1.1, 0.36, slopeLen, roofMat, 0, 0.55 + s.h + roofH * 0.5 - 0.1, s.d * 0.25 + 0.15, true, true);
-      roofFront.rotation.x = slopeAng;
-      const roofBack = this._addBox(house, s.w + 1.1, 0.36, slopeLen, roofMat, 0, 0.55 + s.h + roofH * 0.5 - 0.1, -(s.d * 0.25 + 0.15), true, true);
-      roofBack.rotation.x = -slopeAng;
-
-      // Gable end-cap triangular filler blocks
-      const gableGeo = new THREE.ConeGeometry(s.d * 0.52, roofH, 4);
-      gableGeo.rotateY(Math.PI / 4);
-      const gableMesh = new THREE.Mesh(gableGeo, wallMat);
-      gableMesh.scale.set(s.w / (s.d * 0.72), 0.96, 1.0);
-      gableMesh.position.set(0, 0.55 + s.h + roofH * 0.44, 0);
-      gableMesh.castShadow = true;
-      gableMesh.receiveShadow = true;
-      house.add(gableMesh);
-
-      // Brick chimney
-      this._addBox(house, 1.35, 3.4, 1.35, chimneyMat, s.w * 0.28, 0.55 + s.h + 2.2, -1.5, true, true);
-
-      // Front porch deck, overhang awning & twin white columns (+Z = front face)
-      const fz = s.d * 0.5;
-      this._addBox(house, 5.2, 0.45, 2.4, porchMat, 0, 0.225, fz + 1.2, false, true);
-      this._addBox(house, 5.4, 0.24, 2.5, roofMat, 0, 3.65, fz + 1.2, true, true);
-      this._addBox(house, 0.26, 3.2, 0.26, trimMat, -2.2, 2.0, fz + 2.1, true, true);
-      this._addBox(house, 0.26, 3.2, 0.26, trimMat, 2.2, 2.0, fz + 2.1, true, true);
-
-      // Front door & warm porch light
-      this._addBox(house, 1.65, 2.85, 0.22, doorMat, 0, 1.85, fz + 0.08, false, true);
-      // Ground & second-floor framed windows (front & sides)
-      [[-3.8, 2.4], [3.8, 2.4], [-3.8, 5.1], [0, 5.1], [3.8, 5.1]].forEach(([wx, wy]) => {
-        this._addBox(house, 2.1, 1.65, 0.16, trimMat, wx, wy, fz + 0.05, false, false);
-        this._addBox(house, 1.75, 1.32, 0.20, houseWinMat, wx, wy, fz + 0.08, false, false);
-      });
-
-      // Front walkway + decorative garden hedge bushes
-      this._addBox(house, 2.4, 0.08, 6.5, pathMat, 0, 0.04, fz + 5.5, false, true);
-      this._addBox(house, 3.6, 1.1, 1.1, hedgeMat, -4.2, 0.55, fz + 1.3, true, true);
-      this._addBox(house, 3.6, 1.1, 1.1, hedgeMat, 4.2, 0.55, fz + 1.3, true, true);
+      const houseGLB = this.game.resources.cloneGLB('city_house.glb');
+      if (houseGLB) {
+        houseGLB.scale.set(s.w / 13.0, s.h / 6.2, s.d / 11.0);
+        this._applyGLBStyle(houseGLB, {
+          House_PorchCast: [porchMat, true, true],
+          House_PorchFlat: [porchMat, false, true],
+          House_Wall: [wallMat, true, true],
+          House_Roof: [roofMat, true, true],
+          House_Chimney: [chimneyMat, true, true],
+          House_TrimCast: [trimMat, true, true],
+          House_TrimFlat: [trimMat, false, false],
+          House_Door: [doorMat, false, true],
+          House_Windows: [houseWinMat, false, false],
+          House_Path: [pathMat, false, true],
+          House_Hedge: [hedgeMat, true, true]
+        });
+        house.add(houseGLB);
+      } else {
+        this._addBox(house, s.w, s.h, s.d, wallMat, 0, s.h * 0.5, 0, true, true);
+      }
 
       homesGroup.add(house);
       this._registerCullChunk(house, s.x, 5.2, s.z, 13.5, 240, true);
@@ -908,23 +870,64 @@ class CityWorld {
       b.position.set(t.x, 0, t.z);
 
       const mat = facadeMats[t.style % facadeMats.length];
-      // Ground-floor lobby podium
-      this._addBox(b, t.w + 0.6, 3.8, t.d + 0.6, lobbyMat, 0, 1.9, 0, true, true);
-      // Main tower shaft
-      this._addBox(b, t.w, t.h - 3.8, t.d, mat, 0, 3.8 + (t.h - 3.8) * 0.5, 0, true, true);
-      // Stepped crown parapet & rooftop mechanical penthouse
-      this._addBox(b, t.w + 0.5, 0.9, t.d + 0.5, roofMat, 0, t.h + 0.35, 0, true, true);
-      this._addBox(b, t.w * 0.62, 3.2, t.d * 0.62, roofMat, 0, t.h + 2.2, 0, true, true);
-
-      if (t.spire) {
-        const spireH = 10 + (idx % 3) * 4;
-        const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.36, spireH, 8), chromeMat);
-        mast.position.set(0, t.h + 3.8 + spireH * 0.5, 0);
-        mast.castShadow = true;
-        b.add(mast);
-        const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.45, 8, 8), beaconMat);
-        beacon.position.set(0, t.h + 3.8 + spireH + 0.35, 0);
-        b.add(beacon);
+      const towerGLB = this.game.resources.cloneGLB('city_tower.glb');
+      if (towerGLB) {
+        const lobby = towerGLB.getObjectByName('Tower_Lobby');
+        if (lobby) {
+          lobby.material = lobbyMat;
+          lobby.scale.set(t.w + 0.6, 3.8, t.d + 0.6);
+          lobby.position.set(0, 1.9, 0);
+          lobby.castShadow = true;
+          lobby.receiveShadow = true;
+        }
+        const shaft = towerGLB.getObjectByName('Tower_Shaft');
+        if (shaft) {
+          shaft.material = mat;
+          shaft.scale.set(t.w, t.h - 3.8, t.d);
+          shaft.position.set(0, 3.8 + (t.h - 3.8) * 0.5, 0);
+          shaft.castShadow = true;
+          shaft.receiveShadow = true;
+        }
+        const crown = towerGLB.getObjectByName('Tower_Crown');
+        if (crown) {
+          crown.material = roofMat;
+          crown.scale.set(t.w + 0.5, 0.9, t.d + 0.5);
+          crown.position.set(0, t.h + 0.35, 0);
+          crown.castShadow = true;
+          crown.receiveShadow = true;
+        }
+        const pent = towerGLB.getObjectByName('Tower_Penthouse');
+        if (pent) {
+          pent.material = roofMat;
+          pent.scale.set(t.w * 0.62, 3.2, t.d * 0.62);
+          pent.position.set(0, t.h + 2.2, 0);
+          pent.castShadow = true;
+          pent.receiveShadow = true;
+        }
+        const spire = towerGLB.getObjectByName('Tower_Spire');
+        const beacon = towerGLB.getObjectByName('Tower_Beacon');
+        if (t.spire) {
+          const spireH = 10 + (idx % 3) * 4;
+          if (spire) {
+            spire.material = chromeMat;
+            spire.scale.set(1, spireH, 1);
+            spire.position.set(0, t.h + 3.8 + spireH * 0.5, 0);
+            spire.castShadow = true;
+            spire.receiveShadow = false;
+          }
+          if (beacon) {
+            beacon.material = beaconMat;
+            beacon.position.set(0, t.h + 3.8 + spireH + 0.35, 0);
+            beacon.castShadow = false;
+            beacon.receiveShadow = false;
+          }
+        } else {
+          if (spire) spire.visible = false;
+          if (beacon) beacon.visible = false;
+        }
+        b.add(towerGLB);
+      } else {
+        this._addBox(b, t.w, t.h, t.d, mat, 0, t.h * 0.5, 0, true, true);
       }
 
       bldGroup.add(b);
@@ -967,37 +970,6 @@ class CityWorld {
     const radius = 19.5;
     const hubY = 23.5;
 
-    // Raised Boardwalk Plaza Deck & Steps
-    const deckTop = this._addBox(fwGroup, 30, 0.65, 22, deckWood, 0, 0.325, 0, false, true);
-    const deckTrim = this._addBox(fwGroup, 31, 0.25, 23, steelNavy, 0, 0.125, 0, false, true);
-
-    // 4 Heavy Inclined A-Frame Support Legs (2 front, 2 back)
-    const legLen = Math.hypot(9.5, hubY - 0.5);
-    const legAng = Math.atan2(9.5, hubY - 0.5);
-    const legGeo = new THREE.CylinderGeometry(0.52, 0.72, legLen, 10);
-    [[-3.8, -1], [-3.8, 1], [3.8, -1], [3.8, 1]].forEach(([zOff, side]) => {
-      const leg = new THREE.Mesh(legGeo, steelNavy);
-      leg.position.set(side * 4.75, hubY * 0.5 + 0.25, zOff);
-      leg.rotation.z = side * legAng;
-      leg.castShadow = true;
-      fwGroup.add(leg);
-    });
-    // Cross-bracing horizontal beams between A-frame piers
-    [-3.8, 3.8].forEach((zOff) => {
-      this._addBox(fwGroup, 13.5, 0.6, 0.6, steelWhite, 0, 8.5, zOff, true, true);
-      this._addBox(fwGroup, 8.2, 0.55, 0.55, steelWhite, 0, 15.5, zOff, true, true);
-    });
-
-    // Main Horizontal Axle Shaft & Illuminated Center Hub
-    const axle = new THREE.Mesh(new THREE.CylinderGeometry(0.95, 0.95, 9.2, 14), goldMat);
-    axle.rotation.x = Math.PI / 2;
-    axle.position.set(0, hubY, 0);
-    axle.castShadow = true;
-    fwGroup.add(axle);
-
-    // Boardwalk Ticket Booth beside the Ferris Wheel
-    this._addBox(fwGroup, 4.6, 3.2, 3.6, boothWall, -11.5, 2.25, 6.5, true, true);
-    this._addBox(fwGroup, 5.1, 0.55, 4.1, boothCream, -11.5, 4.05, 6.5, true, true);
     const boothSignTex = this._createCanvasTex(256, 84, (ctx, w, h) => {
       ctx.fillStyle = '#0f172a';
       ctx.fillRect(0, 0, w, h);
@@ -1012,9 +984,7 @@ class CityWorld {
       ctx.font = '800 18px sans-serif';
       ctx.fillText('CLICK TO RIDE', w / 2, 64);
     });
-    const bSign = new THREE.Mesh(new THREE.PlaneGeometry(4.5, 1.35), new THREE.MeshBasicMaterial({ map: boothSignTex }));
-    bSign.position.set(-11.5, 5.05, 8.58);
-    fwGroup.add(bSign);
+    const boothSignMat = new THREE.MeshBasicMaterial({ map: boothSignTex });
 
     // Subtle glowing boarding zone ring on the boardwalk in front of the ticket booth
     const boardRingMat = new THREE.MeshBasicMaterial({
@@ -1029,41 +999,13 @@ class CityWorld {
     boardRing.position.set(-11.5, 0.70, 10.6);
     fwGroup.add(boardRing);
 
-    // --- ROTATING WHEEL ROTOR ---
-    const rotor = new THREE.Group();
-    rotor.position.set(0, hubY, 0);
-
-    // Dual Outer Structural Steel Rims & Inner Truss Rings
-    const outerRimGeo = new THREE.TorusGeometry(radius, 0.42, 8, 36);
-    const innerRimGeo = new THREE.TorusGeometry(radius * 0.72, 0.28, 8, 28);
-    [-2.1, 2.1].forEach((zOff) => {
-      const rOut = new THREE.Mesh(outerRimGeo, steelWhite);
-      rOut.position.z = zOff;
-      rOut.castShadow = true;
-      rotor.add(rOut);
-      const rIn = new THREE.Mesh(innerRimGeo, goldMat);
-      rIn.position.z = zOff;
-      rotor.add(rIn);
-    });
-
-    // Illuminated Center Starburst Medallion
     const hubCapBase = this._srgbColor('#fef08a');
     const hubCapMat = new THREE.MeshBasicMaterial({ color: hubCapBase.clone() });
     this.nightMaterials.ferrisBulbs.push({ mat: hubCapMat, base: hubCapBase });
-    [-2.4, 2.4].forEach((zOff) => {
-      const cap = new THREE.Mesh(new THREE.CylinderGeometry(2.4, 2.4, 0.35, 16), hubCapMat);
-      cap.rotation.x = Math.PI / 2;
-      cap.position.z = zOff;
-      rotor.add(cap);
-    });
 
-    // 12 Radial Spokes, Rim LED Bulbs & Counter-Rotating Panoramic Passenger Gondolas
     const gondolaCount = 12;
     const gondolaColors = ['#ef4444', '#f59e0b', '#22c55e', '#06b6d4', '#3b82f6', '#a855f7'];
-    const gondolas = [];
-    const spokeGeo = new THREE.CylinderGeometry(0.16, 0.16, radius * 2, 6);
-    const crossBarGeo = new THREE.CylinderGeometry(0.14, 0.14, 4.4, 6);
-    const bulbGeo = new THREE.SphereGeometry(0.42, 8, 8);
+    const gondolaHullMats = gondolaColors.map((hex) => this._makeLambert(hex));
     const gondolaGlassMat = new THREE.MeshLambertMaterial({
       color: this._srgbColor('#bae6fd'),
       emissive: this._srgbColor('#fef08a'),
@@ -1075,17 +1017,6 @@ class CityWorld {
     this.nightMaterials.windows.push({ mat: gondolaGlassMat, dayEmissive: 0.12, nightEmissive: 0.75 });
     const seatBenchMat = this._makeLambert('#1e293b');
 
-    // 6 diameter spokes (12 radii)
-    for (let i = 0; i < gondolaCount / 2; i++) {
-      const ang = (i / (gondolaCount / 2)) * Math.PI;
-      [-2.1, 2.1].forEach((zOff) => {
-        const sp = new THREE.Mesh(spokeGeo, steelWhite);
-        sp.rotation.z = ang;
-        sp.position.z = zOff;
-        rotor.add(sp);
-      });
-    }
-
     const bulbPalette = ['#fde047', '#38bdf8', '#fb7185', '#4ade80'];
     const bulbMats = bulbPalette.map((hex) => {
       const base = this._srgbColor(hex);
@@ -1094,47 +1025,63 @@ class CityWorld {
       return bm;
     });
 
-    for (let i = 0; i < gondolaCount; i++) {
-      const ang = (i / gondolaCount) * Math.PI * 2;
-      const gx = Math.cos(ang) * radius;
-      const gy = Math.sin(ang) * radius;
+    // Load complete Starlight Ferris Wheel hierarchy from city_ferris_wheel.glb
+    const fwGLB = this.game.resources.cloneGLB('city_ferris_wheel.glb');
+    let rotor = null;
+    let deckTop = null;
+    let deckTrim = null;
+    const gondolas = [];
 
-      // Horizontal suspension bar between front & back rims
-      const bar = new THREE.Mesh(crossBarGeo, goldMat);
-      bar.rotation.x = Math.PI / 2;
-      bar.position.set(gx, gy, 0);
-      rotor.add(bar);
+    if (fwGLB) {
+      const fwStyleMap = {
+        FW_DeckTop: [deckWood, false, true],
+        FW_DeckTrim: [steelNavy, false, true],
+        FW_SupportLegs: [steelNavy, true, true],
+        FW_CrossBraces: [steelWhite, true, true],
+        FW_Axle: [goldMat, true, false],
+        FW_BoothWall: [boothWall, true, true],
+        FW_BoothRoof: [boothCream, true, true],
+        FW_BoothSign: [boothSignMat, false, false],
+        FW_OuterRims: [steelWhite, true, false],
+        FW_InnerRims: [goldMat, false, false],
+        FW_HubCaps: [hubCapMat, false, false],
+        FW_Spokes: [steelWhite, false, false],
+        FW_Bars: [goldMat, false, false],
+        FW_BulbGroup_0: [bulbMats[0], false, false],
+        FW_BulbGroup_1: [bulbMats[1], false, false],
+        FW_BulbGroup_2: [bulbMats[2], false, false],
+        FW_BulbGroup_3: [bulbMats[3], false, false]
+      };
+      for (let i = 0; i < gondolaCount; i++) {
+        fwStyleMap[`FW_GondolaHanger_${i}`] = [steelNavy, false, false];
+        fwStyleMap[`FW_GondolaFrame_${i}`] = [steelWhite, false, false];
+        fwStyleMap[`FW_GondolaGlass_${i}`] = [gondolaGlassMat, false, false];
+        fwStyleMap[`FW_GondolaHull_${i}`] = [gondolaHullMats[i % gondolaHullMats.length], true, true];
+        fwStyleMap[`FW_GondolaSeat_${i}`] = [seatBenchMat, false, false];
+      }
+      this._applyGLBStyle(fwGLB, fwStyleMap);
+      fwGroup.add(fwGLB);
 
-      // Glowing LED rim lights on front & back of rim
-      [-2.55, 2.55].forEach((bz) => {
-        const bulb = new THREE.Mesh(bulbGeo, bulbMats[i % bulbMats.length]);
-        bulb.position.set(gx, gy, bz);
-        rotor.add(bulb);
-      });
-
-      // Counter-rotating Panoramic Passenger Cabin suspended beneath bar
-      const cabin = new THREE.Group();
-      cabin.position.set(gx, gy, 0);
-      const cabMat = this._makeLambert(gondolaColors[i % gondolaColors.length]);
-      // Hanger rod
-      this._addBox(cabin, 0.14, 0.75, 0.14, steelNavy, 0, -0.38, 0, false, false);
-      // Roof cap
-      this._addBox(cabin, 2.5, 0.24, 2.3, steelWhite, 0, -0.78, 0, false, false);
-      // 4 slender corner window mullions
-      [[-1.12, -1.02], [1.12, -1.02], [-1.12, 1.02], [1.12, 1.02]].forEach(([mx, mz]) => {
-        this._addBox(cabin, 0.10, 1.48, 0.10, steelWhite, mx, -1.62, mz, false, false);
-      });
-      // Semi-transparent panoramic glass enclosure (so rider is clearly visible inside!)
-      this._addBox(cabin, 2.22, 1.42, 2.02, gondolaGlassMat, 0, -1.62, 0, false, false);
-      // Colorful lower gondola hull & interior seat bench
-      this._addBox(cabin, 2.45, 0.95, 2.22, cabMat, 0, -2.82, 0, true, true);
-      this._addBox(cabin, 1.85, 0.16, 0.85, seatBenchMat, 0, -2.30, -0.35, false, false);
-
-      rotor.add(cabin);
-      gondolas.push(cabin);
+      deckTop = fwGLB.getObjectByName('FW_DeckTop');
+      deckTrim = fwGLB.getObjectByName('FW_DeckTrim');
+      rotor = fwGLB.getObjectByName('FW_Rotor');
+      if (rotor) {
+        for (let i = 0; i < gondolaCount; i++) {
+          const cab = rotor.getObjectByName(`FW_Gondola_${i}`);
+          if (cab) gondolas.push(cab);
+        }
+      }
     }
 
-    fwGroup.add(rotor);
+    if (!rotor) {
+      // Minimal safety fallback if city_ferris_wheel.glb ever fails to load
+      deckTop = this._addBox(fwGroup, 30, 0.65, 22, deckWood, 0, 0.325, 0, false, true);
+      deckTrim = this._addBox(fwGroup, 31, 0.25, 23, steelNavy, 0, 0.125, 0, false, true);
+      rotor = new THREE.Group();
+      rotor.position.set(0, hubY, 0);
+      fwGroup.add(rotor);
+    }
+
     this.root.add(fwGroup);
 
     // Tag all meshes in the Starlight Wheel area as clickable to board the Ferris Wheel
@@ -1232,25 +1179,27 @@ class CityWorld {
     this._addBox(park, 3.6, 0.16, 34.5, stoneMat, 17.5, 0.05, 66, false, true);
     this._addBox(park, 24.5, 0.16, 3.6, stoneMat, 17.5, 0.05, 66, false, true);
 
-    // Centerpiece Tiered Circular Fountain at (17.5, 66)
-    const basin = new THREE.Mesh(new THREE.CylinderGeometry(4.2, 4.5, 0.9, 18), stoneMat);
-    basin.position.set(17.5, 0.48, 66);
-    basin.castShadow = true;
-    basin.receiveShadow = true;
-    park.add(basin);
-    const water = new THREE.Mesh(new THREE.CylinderGeometry(3.65, 3.65, 0.18, 18), waterMat);
-    water.position.set(17.5, 0.86, 66);
-    park.add(water);
-    const pedestal = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.85, 2.3, 12), stoneMat);
-    pedestal.position.set(17.5, 1.55, 66);
-    pedestal.castShadow = true;
-    pedestal.receiveShadow = true;
-    park.add(pedestal);
-    const topBowl = new THREE.Mesh(new THREE.CylinderGeometry(1.75, 0.7, 0.55, 14), stoneMat);
-    topBowl.position.set(17.5, 2.65, 66);
-    topBowl.castShadow = true;
-    topBowl.receiveShadow = true;
-    park.add(topBowl);
+    // Centerpiece Tiered Circular Fountain loaded from city_fountain.glb at (17.5, 66)
+    const fountainGLB = this.game.resources.cloneGLB('city_fountain.glb');
+    if (fountainGLB) {
+      fountainGLB.position.set(17.5, 0, 66);
+      fountainGLB.traverse((c) => {
+        if (!c.isMesh) return;
+        if (c.name === 'Fountain_Stone') {
+          c.material = stoneMat;
+          c.castShadow = true;
+          c.receiveShadow = true;
+        } else if (c.name === 'Fountain_BasinWater') {
+          c.material = waterMat;
+          c.castShadow = false;
+          c.receiveShadow = false;
+        } else {
+          // Animated water meshes are driven independently in _buildFountainWater()
+          c.visible = false;
+        }
+      });
+      park.add(fountainGLB);
+    }
     this.game._addColliderBox(13.2, 21.8, 0, 2.8, 61.7, 70.3, 'ParkFountain');
 
     // Park Benches & Street Chairs distributed throughout the park, boardwalk & sidewalks!
@@ -1347,7 +1296,8 @@ class CityWorld {
       transparent: true,
       opacity: 0.88
     });
-    const bowlWater = new THREE.Mesh(new THREE.CylinderGeometry(1.48, 1.48, 0.1, 16), bowlWaterMat);
+    const bowlWaterGeo = this.game.resources.getGLBGeometry('city_fountain.glb', 'Fountain_BowlWater') || new THREE.CylinderGeometry(1.48, 1.48, 0.1, 16);
+    const bowlWater = new THREE.Mesh(bowlWaterGeo, bowlWaterMat);
     bowlWater.position.set(fx, 2.88, fz);
     fGroup.add(bowlWater);
 
@@ -1357,7 +1307,8 @@ class CityWorld {
       opacity: 0.72,
       depthWrite: false
     });
-    const coreSpout = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.20, 1.45, 8), coreSpoutMat);
+    const coreSpoutGeo = this.game.resources.getGLBGeometry('city_fountain.glb', 'Fountain_CoreSpout') || new THREE.CylinderGeometry(0.11, 0.20, 1.45, 8);
+    const coreSpout = new THREE.Mesh(coreSpoutGeo, coreSpoutMat);
     coreSpout.position.set(fx, 3.60, fz);
     fGroup.add(coreSpout);
 
@@ -1437,7 +1388,7 @@ class CityWorld {
       }
     }
 
-    const dropGeo = new THREE.IcosahedronGeometry(1.0, 0);
+    const dropGeo = this.game.resources.getGLBGeometry('city_fountain.glb', 'Fountain_Droplet') || new THREE.IcosahedronGeometry(1.0, 0);
     const dropMat = new THREE.MeshBasicMaterial({
       color: this._srgbColor('#e0f2fe'),
       transparent: true,
@@ -1702,10 +1653,10 @@ class CityWorld {
       [-30, 106], [-6, 106], [22, 106], [54, 106], [84, 106]
     ];
 
-    const trunkGeo = new THREE.CylinderGeometry(0.32, 0.48, 3.2, 7);
+    const trunkGeo = this.game.resources.getGLBGeometry('city_tree.glb', 'Tree_Trunk') || new THREE.CylinderGeometry(0.32, 0.48, 3.2, 7);
     const trunkMat = this._makeLambert('#6b4423');
-    const canopyGeo1 = new THREE.DodecahedronGeometry(2.15, 0);
-    const canopyGeo2 = new THREE.DodecahedronGeometry(1.55, 0);
+    const canopyGeo1 = this.game.resources.getGLBGeometry('city_tree.glb', 'Tree_CanopyLow') || new THREE.DodecahedronGeometry(2.15, 0);
+    const canopyGeo2 = this.game.resources.getGLBGeometry('city_tree.glb', 'Tree_CanopyTop') || new THREE.DodecahedronGeometry(1.55, 0);
     const canopyMat1 = this._applyWindSway(this._makeLambert('#228b22'), 0.085, 1.85, -2.2);
     const canopyMat2 = this._applyWindSway(this._makeLambert('#4ade80'), 0.11, 2.0, -1.6);
 
@@ -1818,29 +1769,19 @@ class CityWorld {
       depthWrite: false
     });
 
-    const poleGeo = new THREE.CylinderGeometry(0.11, 0.16, 6.2, 7);
-    const armGeo = new THREE.BoxGeometry(0.14, 0.14, 1.5);
-    const globeGeo = new THREE.SphereGeometry(0.32, 8, 8);
-
     const haloGroup = new THREE.Group();
     haloGroup.name = 'StreetlampHalos';
     haloGroup.visible = false;
     this._lampHaloGroup = haloGroup;
 
     lampCoords.forEach(([lx, lz, ry]) => {
-      const lp = new THREE.Group();
+      const lp = this.game.resources.cloneGLB('city_streetlamp.glb') || new THREE.Group();
+      this._applyGLBStyle(lp, {
+        Lamp_Pole: [poleMat, false, false],
+        Lamp_Globe: [lampGlobeMat, false, false]
+      });
       lp.position.set(lx, 0, lz);
       lp.rotation.y = ry;
-
-      const pole = new THREE.Mesh(poleGeo, poleMat);
-      pole.position.y = 3.1;
-      lp.add(pole);
-      const arm = new THREE.Mesh(armGeo, poleMat);
-      arm.position.set(0, 6.1, 0.72);
-      lp.add(arm);
-      const globe = new THREE.Mesh(globeGeo, lampGlobeMat);
-      globe.position.set(0, 5.88, 1.38);
-      lp.add(globe);
       deco.add(lp);
 
       const halo = new THREE.Sprite(this.lampGlowSpriteMat);
@@ -1940,19 +1881,25 @@ class CityWorld {
     const dummy = new THREE.Object3D();
     const tmpCol = new THREE.Color();
 
-    // Shared geometries & wind-swaying materials across all flora chunks
-    const grassGeo = buildTuftGeo();
+    // Shared .glb geometries & wind-swaying materials across all flora chunks
+    const grassGeo = this.game.resources.getGLBGeometry('city_grass_tuft.glb', 'Grass_Tuft') || buildTuftGeo();
     const grassMat = this._applyWindSway(
       new THREE.MeshLambertMaterial({ color: 0xffffff, side: THREE.DoubleSide }),
       0.28,
       2.55,
       0.0
     );
-    const stemGeo = new THREE.BoxGeometry(0.055, 0.42, 0.055);
-    stemGeo.translate(0, 0.21, 0);
+    let stemGeo = this.game.resources.getGLBGeometry('city_flower.glb', 'Flower_Stem');
+    if (!stemGeo) {
+      stemGeo = new THREE.BoxGeometry(0.055, 0.42, 0.055);
+      stemGeo.translate(0, 0.21, 0);
+    }
     const stemMat = this._applyWindSway(this._makeLambert('#15803d'), 0.30, 2.55, 0.0);
-    const blossomGeo = new THREE.DodecahedronGeometry(0.125, 0);
-    blossomGeo.translate(0, 0.44, 0);
+    let blossomGeo = this.game.resources.getGLBGeometry('city_flower.glb', 'Flower_Blossom');
+    if (!blossomGeo) {
+      blossomGeo = new THREE.DodecahedronGeometry(0.125, 0);
+      blossomGeo.translate(0, 0.44, 0);
+    }
     const blossomMat = this._applyWindSway(
       new THREE.MeshLambertMaterial({ color: 0xffffff }),
       0.30,
@@ -2057,16 +2004,16 @@ class CityWorld {
       return false;
     };
 
-    // Shared pine & oak geometries/materials across all 4 directional forest bands
-    const trunkGeo = new THREE.CylinderGeometry(0.36, 0.56, 3.8, 6);
-    const coneLowGeo = new THREE.ConeGeometry(2.85, 5.4, 7);
-    const coneTopGeo = new THREE.ConeGeometry(2.05, 4.4, 7);
+    // Shared pine & oak .glb geometries/materials across all 8 directional forest bands
+    const trunkGeo = this.game.resources.getGLBGeometry('city_forest_pine.glb', 'Pine_Trunk') || new THREE.CylinderGeometry(0.36, 0.56, 3.8, 6);
+    const coneLowGeo = this.game.resources.getGLBGeometry('city_forest_pine.glb', 'Pine_ConeLow') || new THREE.ConeGeometry(2.85, 5.4, 7);
+    const coneTopGeo = this.game.resources.getGLBGeometry('city_forest_pine.glb', 'Pine_ConeTop') || new THREE.ConeGeometry(2.05, 4.4, 7);
     const trunkMat = this._makeLambert('#5c3a21');
     const coneLowMat = this._applyWindSway(new THREE.MeshLambertMaterial({ color: 0xffffff }), 0.065, 1.5, -2.8);
     const coneTopMat = this._applyWindSway(new THREE.MeshLambertMaterial({ color: 0xffffff }), 0.095, 1.65, -2.2);
 
-    const oTrunkGeo = new THREE.CylinderGeometry(0.42, 0.62, 4.0, 6);
-    const oCrownGeo = new THREE.DodecahedronGeometry(3.1, 0);
+    const oTrunkGeo = this.game.resources.getGLBGeometry('city_forest_oak.glb', 'Oak_Trunk') || new THREE.CylinderGeometry(0.42, 0.62, 4.0, 6);
+    const oCrownGeo = this.game.resources.getGLBGeometry('city_forest_oak.glb', 'Oak_Crown') || new THREE.DodecahedronGeometry(3.1, 0);
     const oTrunkMat = this._makeLambert('#6b4423');
     const oCrownMat = this._applyWindSway(new THREE.MeshLambertMaterial({ color: 0xffffff }), 0.085, 1.7, -3.1);
 
@@ -2605,61 +2552,56 @@ class CityWorld {
     const wheelMat = this._makeLambert('#111827');
     const hubMat = this._makeLambert('#cbd5e1');
     const bumperMat = this._makeLambert('#334155');
-    // Shared wheel & hub geometries across all 14 traffic cars
-    const sharedWheelGeo = new THREE.CylinderGeometry(0.42, 0.42, 0.32, 10);
-    sharedWheelGeo.rotateZ(Math.PI / 2);
-    const sharedHubGeo = new THREE.CylinderGeometry(0.22, 0.22, 0.35, 8);
-    sharedHubGeo.rotateZ(Math.PI / 2);
-
     const buildTrafficCarMesh = (colorHex, style) => {
-      const car = new THREE.Group();
       const bodyMat = this._makeLambert(colorHex);
-      const isTruck = style === 'truck';
-      const isTaxi = style === 'taxi';
-      const isSport = style === 'sport';
+      const glbFile = `traffic_${style}.glb`;
+      const carGLB = this.game.resources.cloneGLB(glbFile) || this.game.resources.cloneGLB('traffic_sedan.glb');
+      const wheels = [];
 
-      const len = isTruck ? 4.8 : (isSport ? 4.4 : 4.2);
-      const wid = isTruck ? 2.15 : 1.96;
-      const bodyH = isSport ? 0.62 : (isTruck ? 0.86 : 0.72);
-
-      // Lower chassis hull
-      this._addBox(car, wid, bodyH, len, bodyMat, 0, 0.42 + bodyH * 0.5, 0, true, true);
-      // Front & rear bumpers
-      this._addBox(car, wid + 0.08, 0.24, 0.24, bumperMat, 0, 0.48, len * 0.5 + 0.04, false, false);
-      this._addBox(car, wid + 0.08, 0.24, 0.24, bumperMat, 0, 0.48, -len * 0.5 - 0.04, false, false);
-
-      // Cabin greenhouse
-      const cabLen = isTruck ? 1.85 : (isSport ? 1.8 : 2.15);
-      const cabH = isSport ? 0.58 : (isTruck ? 0.85 : 0.72);
-      const cabZ = isTruck ? 0.62 : -0.15;
-      this._addBox(car, wid - 0.22, cabH, cabLen, bodyMat, 0, 0.42 + bodyH + cabH * 0.5, cabZ, true, true);
-      // Tinted wrap-around windshield & side glass
-      this._addBox(car, wid - 0.16, cabH * 0.74, cabLen - 0.16, glassMat, 0, 0.42 + bodyH + cabH * 0.48, cabZ, false, false);
-      this._addBox(car, wid - 0.34, cabH * 0.74, cabLen + 0.04, glassMat, 0, 0.42 + bodyH + cabH * 0.48, cabZ, false, false);
-
-      // Taxi rooftop beacon sign
-      if (isTaxi) {
-        this._addBox(car, 0.72, 0.24, 0.32, headLightMat, 0, 0.42 + bodyH + cabH + 0.12, cabZ, false, false);
+      if (carGLB) {
+        carGLB.traverse((c) => {
+          if (!c.isMesh) return;
+          if (c.name === 'Car_Body') {
+            c.material = bodyMat;
+            c.castShadow = true;
+            c.receiveShadow = true;
+          } else if (c.name === 'Car_Bumpers') {
+            c.material = bumperMat;
+            c.castShadow = false;
+            c.receiveShadow = false;
+          } else if (c.name === 'Car_Glass') {
+            c.material = glassMat;
+            c.castShadow = false;
+            c.receiveShadow = false;
+          } else if (c.name === 'Car_Headlights') {
+            c.material = headLightMat;
+            c.castShadow = false;
+            c.receiveShadow = false;
+          } else if (c.name === 'Car_Taillights') {
+            c.material = tailLightMat;
+            c.castShadow = false;
+            c.receiveShadow = false;
+          } else if (c.name.endsWith('_Tire')) {
+            c.material = wheelMat;
+            c.castShadow = false;
+            c.receiveShadow = false;
+          } else if (c.name.endsWith('_Hub')) {
+            c.material = hubMat;
+            c.castShadow = false;
+            c.receiveShadow = false;
+          }
+        });
+        ['Wheel_FL', 'Wheel_FR', 'Wheel_RL', 'Wheel_RR'].forEach((wName) => {
+          const wg = carGLB.getObjectByName(wName);
+          if (wg) wheels.push(wg);
+        });
+        return { mesh: carGLB, wheels };
       }
 
-      // Glowing Headlights (+Z front) & Taillights (-Z rear)
-      [-wid * 0.33, wid * 0.33].forEach((lx) => {
-        this._addBox(car, 0.36, 0.20, 0.1, headLightMat, lx, 0.68, len * 0.5 + 0.03, false, false);
-        this._addBox(car, 0.38, 0.18, 0.1, tailLightMat, lx, 0.68, -len * 0.5 - 0.03, false, false);
-      });
-
-      // 4 Rotating Wheels (reusing shared geometries)
-      const wheels = [];
-      [[-wid * 0.48, len * 0.31], [wid * 0.48, len * 0.31], [-wid * 0.48, -len * 0.31], [wid * 0.48, -len * 0.31]].forEach(([wx, wz]) => {
-        const wg = new THREE.Group();
-        wg.position.set(wx, 0.42, wz);
-        wg.add(new THREE.Mesh(sharedWheelGeo, wheelMat));
-        wg.add(new THREE.Mesh(sharedHubGeo, hubMat));
-        car.add(wg);
-        wheels.push(wg);
-      });
-
-      return { mesh: car, wheels };
+      // Minimal safety fallback if traffic GLB fails to load
+      const fallback = new THREE.Group();
+      this._addBox(fallback, 2.0, 1.2, 4.2, bodyMat, 0, 0.85, 0, true, true);
+      return { mesh: fallback, wheels };
     };
 
     // Build two clean closed right-hand city avenue traffic loops!
