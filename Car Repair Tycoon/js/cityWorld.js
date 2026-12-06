@@ -53,6 +53,50 @@ class CityWorld {
     this._cHemiGnd = new THREE.Color();
     this._sunDir = new THREE.Vector3();
     this._moonDir = new THREE.Vector3();
+    this._lightDir = new THREE.Vector3();
+    this._lsUp = new THREE.Vector3();
+    this._lsRight = new THREE.Vector3();
+    this._lsWorldUp = new THREE.Vector3(0, 1, 0);
+    this._shadowTarget = new THREE.Vector3();
+    this._camPos = new THREE.Vector3();
+    this._camFwd = new THREE.Vector3();
+    this._frustum = new THREE.Frustum();
+    this._projScreenMatrix = new THREE.Matrix4();
+    this._tmpSphere = new THREE.Sphere();
+    this._hasFrustum = false;
+    this._cullChunks = [];
+    this._cullFrame = 0;
+    this._sunSin = 0.6;
+    this._lampHaloGroup = null;
+
+    // Shared unit BoxGeometry reused across static city boxes to cut GPU buffer memory & draw setup
+    this._unitBoxGeo = new THREE.BoxGeometry(1, 1, 1);
+
+    // Pre-allocated linear-space sky/lighting palette (zero per-frame GC inside _updateAtmosphere)
+    this._pal = {
+      dayZenith: this._srgbColor('#1d4ed8'),
+      dayMid: this._srgbColor('#38bdf8'),
+      dayHorizon: this._srgbColor('#bae6fd'),
+      nightZenith: this._srgbColor('#030712'),
+      nightMid: this._srgbColor('#0b132b'),
+      nightHorizon: this._srgbColor('#172554'),
+      twiZenith: this._srgbColor('#312e81'),
+      twiMid: this._srgbColor('#f97316'),
+      twiHorizon: this._srgbColor('#fbbf24'),
+      sunGlowDay: this._srgbColor('#fef08a'),
+      sunGlowTwi: this._srgbColor('#fb923c'),
+      cloudDay: this._srgbColor('#ffffff'),
+      cloudTwi: this._srgbColor('#fdba74'),
+      cloudNight: this._srgbColor('#1e293b'),
+      sunDay: this._srgbColor('#fff7e6'),
+      sunTwi: this._srgbColor('#fb923c'),
+      moonSilver: this._srgbColor('#93c5fd'),
+      hemiSkyNight: this._srgbColor('#1e3a8a'),
+      hemiSkyDay: this._srgbColor('#dbeafe'),
+      hemiSkyTwi: this._srgbColor('#fdba74'),
+      hemiGndNight: this._srgbColor('#0f172a'),
+      hemiGndDay: this._srgbColor('#334155')
+    };
 
     this._lastTimeLabel = '';
   }
@@ -130,12 +174,22 @@ class CityWorld {
   }
 
   _addBox(parent, w, h, d, mat, x, y, z, castShadow = false, receiveShadow = true) {
-    const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+    const mesh = new THREE.Mesh(this._unitBoxGeo, mat);
+    mesh.scale.set(w, h, d);
     mesh.position.set(x, y, z);
     mesh.castShadow = castShadow;
     mesh.receiveShadow = receiveShadow;
     parent.add(mesh);
     return mesh;
+  }
+
+  _registerCullChunk(obj, cx, cy, cz, radius, maxDist = 240, keepForShadow = false) {
+    this._cullChunks.push({
+      obj,
+      sphere: new THREE.Sphere(new THREE.Vector3(cx, cy, cz), radius),
+      maxDistSq: maxDist * maxDist,
+      keepForShadow
+    });
   }
 
   build() {
@@ -156,8 +210,9 @@ class CityWorld {
     this._buildTrafficCars();
 
     this.scene.add(this.root);
-    // Apply initial atmosphere state immediately
+    // Apply initial atmosphere & shadow frustum immediately
     this.update(0, 0);
+    this.syncCameraAndShadows();
   }
 
   /* =========================================================
@@ -527,7 +582,7 @@ class CityWorld {
     this._addBox(rest, 22, 2.2, 14, brickWarm, 0, 1.1, 0, true, true);
     this._addBox(rest, 22.2, 4.4, 14.2, wallCream, 0, 4.4, 0, true, true);
     this._addBox(rest, 23.0, 0.75, 15.0, trimDark, 0, 6.95, 0, true, true);
-    this._addBox(rest, 21.4, 0.4, 13.4, roofDark, 0, 7.45, 0, false, true);
+    this._addBox(rest, 21.4, 0.4, 13.4, roofDark, 0, 7.45, 0, true, true);
 
     // Rooftop kitchen exhaust hood & HVAC units
     this._addBox(rest, 3.2, 1.4, 2.6, chromeMat, -5.5, 8.2, 2.2, true, true);
@@ -636,6 +691,7 @@ class CityWorld {
 
     this.game._freezeStatic(rest);
     this.root.add(rest);
+    this._registerCullChunk(rest, -14, 5, 58, 22, 230, true);
     // Solid collider for restaurant building so player walks cleanly around patio & walls
     this.game._addColliderBox(-25.2, -2.8, 0, 8.0, 54.8, 69.2, 'CityRestaurant');
   }
@@ -713,7 +769,7 @@ class CityWorld {
       const doorMat = this._makeLambert(s.door);
 
       // Foundation plinth
-      this._addBox(house, s.w + 0.5, 0.55, s.d + 0.5, porchMat, 0, 0.275, 0, false, true);
+      this._addBox(house, s.w + 0.5, 0.55, s.d + 0.5, porchMat, 0, 0.275, 0, true, true);
       // Main 2-story house body
       this._addBox(house, s.w, s.h, s.d, wallMat, 0, 0.55 + s.h * 0.5, 0, true, true);
 
@@ -732,6 +788,8 @@ class CityWorld {
       const gableMesh = new THREE.Mesh(gableGeo, wallMat);
       gableMesh.scale.set(s.w / (s.d * 0.72), 0.96, 1.0);
       gableMesh.position.set(0, 0.55 + s.h + roofH * 0.44, 0);
+      gableMesh.castShadow = true;
+      gableMesh.receiveShadow = true;
       house.add(gableMesh);
 
       // Brick chimney
@@ -741,8 +799,8 @@ class CityWorld {
       const fz = s.d * 0.5;
       this._addBox(house, 5.2, 0.45, 2.4, porchMat, 0, 0.225, fz + 1.2, false, true);
       this._addBox(house, 5.4, 0.24, 2.5, roofMat, 0, 3.65, fz + 1.2, true, true);
-      this._addBox(house, 0.26, 3.2, 0.26, trimMat, -2.2, 2.0, fz + 2.1, false, true);
-      this._addBox(house, 0.26, 3.2, 0.26, trimMat, 2.2, 2.0, fz + 2.1, false, true);
+      this._addBox(house, 0.26, 3.2, 0.26, trimMat, -2.2, 2.0, fz + 2.1, true, true);
+      this._addBox(house, 0.26, 3.2, 0.26, trimMat, 2.2, 2.0, fz + 2.1, true, true);
 
       // Front door & warm porch light
       this._addBox(house, 1.65, 2.85, 0.22, doorMat, 0, 1.85, fz + 0.08, false, true);
@@ -758,6 +816,7 @@ class CityWorld {
       this._addBox(house, 3.6, 1.1, 1.1, hedgeMat, 4.2, 0.55, fz + 1.3, true, true);
 
       homesGroup.add(house);
+      this._registerCullChunk(house, s.x, 5.2, s.z, 13.5, 240, true);
 
       // Solid collider around home footprint
       const halfW = (Math.abs(Math.sin(s.rotY)) > 0.5 ? s.d : s.w) * 0.5 + 0.5;
@@ -854,13 +913,14 @@ class CityWorld {
       // Main tower shaft
       this._addBox(b, t.w, t.h - 3.8, t.d, mat, 0, 3.8 + (t.h - 3.8) * 0.5, 0, true, true);
       // Stepped crown parapet & rooftop mechanical penthouse
-      this._addBox(b, t.w + 0.5, 0.9, t.d + 0.5, roofMat, 0, t.h + 0.35, 0, false, true);
+      this._addBox(b, t.w + 0.5, 0.9, t.d + 0.5, roofMat, 0, t.h + 0.35, 0, true, true);
       this._addBox(b, t.w * 0.62, 3.2, t.d * 0.62, roofMat, 0, t.h + 2.2, 0, true, true);
 
       if (t.spire) {
         const spireH = 10 + (idx % 3) * 4;
         const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.36, spireH, 8), chromeMat);
         mast.position.set(0, t.h + 3.8 + spireH * 0.5, 0);
+        mast.castShadow = true;
         b.add(mast);
         const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.45, 8, 8), beaconMat);
         beacon.position.set(0, t.h + 3.8 + spireH + 0.35, 0);
@@ -868,6 +928,8 @@ class CityWorld {
       }
 
       bldGroup.add(b);
+      const bRad = Math.hypot(t.w * 0.5, t.h * 0.55, t.d * 0.5) + 4;
+      this._registerCullChunk(b, t.x, t.h * 0.5, t.z, bRad, 310, true);
       this.game._addColliderBox(
         t.x - t.w * 0.5 - 0.4,
         t.x + t.w * 0.5 + 0.4,
@@ -922,14 +984,15 @@ class CityWorld {
     });
     // Cross-bracing horizontal beams between A-frame piers
     [-3.8, 3.8].forEach((zOff) => {
-      this._addBox(fwGroup, 13.5, 0.6, 0.6, steelWhite, 0, 8.5, zOff, false, true);
-      this._addBox(fwGroup, 8.2, 0.55, 0.55, steelWhite, 0, 15.5, zOff, false, true);
+      this._addBox(fwGroup, 13.5, 0.6, 0.6, steelWhite, 0, 8.5, zOff, true, true);
+      this._addBox(fwGroup, 8.2, 0.55, 0.55, steelWhite, 0, 15.5, zOff, true, true);
     });
 
     // Main Horizontal Axle Shaft & Illuminated Center Hub
     const axle = new THREE.Mesh(new THREE.CylinderGeometry(0.95, 0.95, 9.2, 14), goldMat);
     axle.rotation.x = Math.PI / 2;
     axle.position.set(0, hubY, 0);
+    axle.castShadow = true;
     fwGroup.add(axle);
 
     // Boardwalk Ticket Booth beside the Ferris Wheel
@@ -976,6 +1039,7 @@ class CityWorld {
     [-2.1, 2.1].forEach((zOff) => {
       const rOut = new THREE.Mesh(outerRimGeo, steelWhite);
       rOut.position.z = zOff;
+      rOut.castShadow = true;
       rotor.add(rOut);
       const rIn = new THREE.Mesh(innerRimGeo, goldMat);
       rIn.position.z = zOff;
@@ -1094,6 +1158,7 @@ class CityWorld {
       boardRingMat,
       exitWorld,
       areaCenter,
+      sphere: new THREE.Sphere(new THREE.Vector3(fwX, hubY, fwZ), 29),
       angle: 0,
       speed: 0.24,
       deckTop,
@@ -1178,9 +1243,13 @@ class CityWorld {
     park.add(water);
     const pedestal = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.85, 2.3, 12), stoneMat);
     pedestal.position.set(17.5, 1.55, 66);
+    pedestal.castShadow = true;
+    pedestal.receiveShadow = true;
     park.add(pedestal);
     const topBowl = new THREE.Mesh(new THREE.CylinderGeometry(1.75, 0.7, 0.55, 14), stoneMat);
     topBowl.position.set(17.5, 2.65, 66);
+    topBowl.castShadow = true;
+    topBowl.receiveShadow = true;
     park.add(topBowl);
     this.game._addColliderBox(13.2, 21.8, 0, 2.8, 61.7, 70.3, 'ParkFountain');
 
@@ -1382,8 +1451,10 @@ class CityWorld {
 
     this.root.add(fGroup);
     this.fountainAnim = {
+      group: fGroup,
       fx,
       fz,
+      sphere: new THREE.Sphere(new THREE.Vector3(fx, 2.5, fz), 7.5),
       coreSpout,
       bowlWater,
       rippleRings,
@@ -1396,6 +1467,14 @@ class CityWorld {
   _updateFountain(dt, elapsed) {
     const f = this.fountainAnim;
     if (!f) return;
+
+    if (this._hasFrustum) {
+      const dx = f.fx - this._camPos.x;
+      const dz = f.fz - this._camPos.z;
+      const inRange = (dx * dx + dz * dz) <= 95 * 95 && this._frustum.intersectsSphere(f.sphere);
+      if (f.group) f.group.visible = inRange;
+      if (!inRange) return;
+    }
 
     // Gentle pulse on central spout & bowl shimmer
     const pulse = 1.0 + Math.sin(elapsed * 7.5) * 0.08;
@@ -1555,8 +1634,30 @@ class CityWorld {
   }
 
   _updateSeatedNPCs(elapsed) {
+    const hasFrust = this._hasFrustum;
+    const cx = this._camPos.x;
+    const cz = this._camPos.z;
+    const sphere = this._tmpSphere;
     for (let i = 0; i < this.seatedNpcs.length; i++) {
       const npc = this.seatedNpcs[i];
+      const pos = npc.holder.position;
+      const dx = pos.x - cx;
+      const dz = pos.z - cz;
+      const dSq = dx * dx + dz * dz;
+
+      if (hasFrust) {
+        if (dSq > 95 * 95) {
+          npc.holder.visible = false;
+          continue;
+        }
+        sphere.center.set(pos.x, pos.y + 1.0, pos.z);
+        sphere.radius = 2.6;
+        const inView = this._frustum.intersectsSphere(sphere);
+        // Keep close behind-camera NPCs active for shadow continuity; hide distant off-screen ones
+        npc.holder.visible = inView || dSq < 28 * 28;
+        if (!inView || dSq > 64 * 64) continue;
+      }
+
       const t = elapsed * npc.speed + npc.phase;
       // Subtle relaxed arm sway & casual look-around head turn
       const armWave = Math.sin(t * 1.4) * 0.06;
@@ -1601,60 +1702,87 @@ class CityWorld {
       [-30, 106], [-6, 106], [22, 106], [54, 106], [84, 106]
     ];
 
-    const count = treeCoords.length;
     const trunkGeo = new THREE.CylinderGeometry(0.32, 0.48, 3.2, 7);
     const trunkMat = this._makeLambert('#6b4423');
-    const trunks = new THREE.InstancedMesh(trunkGeo, trunkMat, count);
-    trunks.castShadow = true;
-    trunks.receiveShadow = true;
-
     const canopyGeo1 = new THREE.DodecahedronGeometry(2.15, 0);
     const canopyGeo2 = new THREE.DodecahedronGeometry(1.55, 0);
     const canopyMat1 = this._applyWindSway(this._makeLambert('#228b22'), 0.085, 1.85, -2.2);
     const canopyMat2 = this._applyWindSway(this._makeLambert('#4ade80'), 0.11, 2.0, -1.6);
-    const canopies1 = new THREE.InstancedMesh(canopyGeo1, canopyMat1, count);
-    const canopies2 = new THREE.InstancedMesh(canopyGeo2, canopyMat2, count);
-    canopies1.castShadow = true;
-    canopies1.receiveShadow = true;
 
     const dummy = new THREE.Object3D();
     const shadeCol = new THREE.Color();
     const greens = ['#15803d', '#16a34a', '#22c55e', '#166534', '#4d7c0f'];
 
+    // Split city trees into 4 spatial quadrants so Three.js r128 InstancedMesh culling is accurate & fast
+    const quadBuckets = [[], [], [], []];
     treeCoords.forEach(([tx, tz], i) => {
-      const sc = 0.85 + ((i * 37) % 10) * 0.045;
-      const ry = (i * 1.37) % (Math.PI * 2);
-
-      dummy.position.set(tx, 1.55 * sc, tz);
-      dummy.rotation.set(0, ry, 0);
-      dummy.scale.set(sc, sc, sc);
-      dummy.updateMatrix();
-      trunks.setMatrixAt(i, dummy.matrix);
-
-      dummy.position.set(tx, 3.85 * sc, tz);
-      dummy.scale.set(sc * 1.05, sc * 0.92, sc * 1.05);
-      dummy.updateMatrix();
-      canopies1.setMatrixAt(i, dummy.matrix);
-
-      dummy.position.set(tx + Math.cos(ry) * 0.45 * sc, 5.15 * sc, tz + Math.sin(ry) * 0.45 * sc);
-      dummy.scale.set(sc * 0.95, sc * 0.88, sc * 0.95);
-      dummy.updateMatrix();
-      canopies2.setMatrixAt(i, dummy.matrix);
-
-      shadeCol.copy(this._srgbColor(greens[i % greens.length]));
-      canopies1.setColorAt(i, shadeCol);
-
+      const qIdx = (tx >= 0 ? 1 : 0) + (tz >= 20 ? 2 : 0);
+      quadBuckets[qIdx].push([tx, tz, i]);
       // Register compact trunk collider for trees near playable blocks
       if (Math.abs(tx) < 105 && tz > -88 && tz < 102) {
         this.game._addColliderBox(tx - 0.55, tx + 0.55, 0, 4.5, tz - 0.55, tz + 0.55, `Tree_${i}`);
       }
     });
 
-    trunks.instanceMatrix.needsUpdate = true;
-    canopies1.instanceMatrix.needsUpdate = true;
-    if (canopies1.instanceColor) canopies1.instanceColor.needsUpdate = true;
-    canopies2.instanceMatrix.needsUpdate = true;
-    deco.add(trunks, canopies1, canopies2);
+    quadBuckets.forEach((bucket, qIdx) => {
+      if (!bucket.length) return;
+      const chunk = new THREE.Group();
+      chunk.name = `CityTreesQ${qIdx}`;
+      const trunks = new THREE.InstancedMesh(trunkGeo, trunkMat, bucket.length);
+      trunks.castShadow = true;
+      trunks.receiveShadow = true;
+      trunks.frustumCulled = false;
+
+      const canopies1 = new THREE.InstancedMesh(canopyGeo1, canopyMat1, bucket.length);
+      const canopies2 = new THREE.InstancedMesh(canopyGeo2, canopyMat2, bucket.length);
+      canopies1.castShadow = true;
+      canopies1.receiveShadow = true;
+      canopies1.frustumCulled = false;
+      canopies2.frustumCulled = false;
+
+      let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+      for (let k = 0; k < bucket.length; k++) {
+        const [tx, tz, i] = bucket[k];
+        if (tx < minX) minX = tx;
+        if (tx > maxX) maxX = tx;
+        if (tz < minZ) minZ = tz;
+        if (tz > maxZ) maxZ = tz;
+
+        const sc = 0.85 + ((i * 37) % 10) * 0.045;
+        const ry = (i * 1.37) % (Math.PI * 2);
+
+        dummy.position.set(tx, 1.55 * sc, tz);
+        dummy.rotation.set(0, ry, 0);
+        dummy.scale.set(sc, sc, sc);
+        dummy.updateMatrix();
+        trunks.setMatrixAt(k, dummy.matrix);
+
+        dummy.position.set(tx, 3.85 * sc, tz);
+        dummy.scale.set(sc * 1.05, sc * 0.92, sc * 1.05);
+        dummy.updateMatrix();
+        canopies1.setMatrixAt(k, dummy.matrix);
+
+        dummy.position.set(tx + Math.cos(ry) * 0.45 * sc, 5.15 * sc, tz + Math.sin(ry) * 0.45 * sc);
+        dummy.scale.set(sc * 0.95, sc * 0.88, sc * 0.95);
+        dummy.updateMatrix();
+        canopies2.setMatrixAt(k, dummy.matrix);
+
+        shadeCol.copy(this._srgbColor(greens[i % greens.length]));
+        canopies1.setColorAt(k, shadeCol);
+      }
+
+      trunks.instanceMatrix.needsUpdate = true;
+      canopies1.instanceMatrix.needsUpdate = true;
+      if (canopies1.instanceColor) canopies1.instanceColor.needsUpdate = true;
+      canopies2.instanceMatrix.needsUpdate = true;
+      chunk.add(trunks, canopies1, canopies2);
+      deco.add(chunk);
+
+      const cx = (minX + maxX) * 0.5;
+      const cz = (minZ + maxZ) * 0.5;
+      const rad = Math.hypot((maxX - minX) * 0.5 + 5, 8, (maxZ - minZ) * 0.5 + 5);
+      this._registerCullChunk(chunk, cx, 4.0, cz, rad, 240, true);
+    });
 
     // --- Streetlamps lining every city boulevard (glow warm golden at dusk/night!) ---
     const lampCoords = [
@@ -1673,7 +1801,7 @@ class CityWorld {
     const lampGlobeMat = new THREE.MeshBasicMaterial({ color: this._srgbColor('#fef3c7') });
     this.nightMaterials.lamps.push(lampGlobeMat);
 
-    // Soft additive warm streetlamp glow halo sprite (fades in at night)
+    // Soft additive warm streetlamp glow halo sprite (fades in at night, hidden during daytime!)
     const lampHaloTex = this._createCanvasTex(64, 64, (ctx, w, h) => {
       const g = ctx.createRadialGradient(32, 32, 2, 32, 32, 30);
       g.addColorStop(0, 'rgba(254,240,138,0.95)');
@@ -1694,6 +1822,11 @@ class CityWorld {
     const armGeo = new THREE.BoxGeometry(0.14, 0.14, 1.5);
     const globeGeo = new THREE.SphereGeometry(0.32, 8, 8);
 
+    const haloGroup = new THREE.Group();
+    haloGroup.name = 'StreetlampHalos';
+    haloGroup.visible = false;
+    this._lampHaloGroup = haloGroup;
+
     lampCoords.forEach(([lx, lz, ry]) => {
       const lp = new THREE.Group();
       lp.position.set(lx, 0, lz);
@@ -1708,21 +1841,21 @@ class CityWorld {
       const globe = new THREE.Mesh(globeGeo, lampGlobeMat);
       globe.position.set(0, 5.88, 1.38);
       lp.add(globe);
+      deco.add(lp);
 
       const halo = new THREE.Sprite(this.lampGlowSpriteMat);
-      halo.position.set(0, 5.88, 1.38);
+      halo.position.set(lx + Math.sin(ry) * 1.38, 5.88, lz + Math.cos(ry) * 1.38);
       halo.scale.set(4.5, 4.5, 1);
-      lp.add(halo);
-
-      deco.add(lp);
+      haloGroup.add(halo);
     });
 
+    deco.add(haloGroup);
     this.game._freezeStatic(deco);
     this.root.add(deco);
   }
 
   /* =========================================================
-     8B. WIND-WAVING GRASS TUFTS & COLORFUL WILDFLOWERS
+     8B. WIND-WAVING GRASS TUFTS & COLORFUL WILDFLOWERS (CHUNKED)
      ========================================================= */
   _buildGrassAndFlowers() {
     const floraGroup = new THREE.Group();
@@ -1748,7 +1881,6 @@ class CityWorld {
         const c = Math.cos(b.ang);
         const s = Math.sin(b.ang);
         const hw = b.w;
-        // Triangle blade: bottom-left, bottom-right, tapered top tip
         pos.push(-hw * c, 0, -hw * s);
         pos.push(hw * c, 0, hw * s);
         pos.push(b.tilt * s, b.h, b.tilt * c);
@@ -1760,28 +1892,29 @@ class CityWorld {
       return geo;
     };
 
-    // Safe green lawn zones (strictly off asphalt roads, stone walkways & building footprints)
+    // Safe green lawn zones grouped into spatial chunks for tight frustum + distance culling
     const grassZones = [
-      // Central Park 4 turf quadrants (avoiding stone cross walkways at X=15.5..19.5 and Z=64..68 & fountain)
-      { x0: 5.8, x1: 15.1, z0: 49.4, z1: 63.4, y: 0.11, n: 105, fn: 45 },
-      { x0: 19.9, x1: 29.2, z0: 49.4, z1: 63.4, y: 0.11, n: 105, fn: 45 },
-      { x0: 5.8, x1: 15.1, z0: 68.6, z1: 82.6, y: 0.11, n: 105, fn: 45 },
-      { x0: 19.9, x1: 29.2, z0: 68.6, z1: 82.6, y: 0.11, n: 105, fn: 45 },
-      // Garage side greenbelts (West & East lawns)
-      { x0: -38.0, x1: -27.5, z0: -28.0, z1: 8.5, y: -0.17, n: 85, fn: 32 },
-      { x0: 21.5, x1: 31.8, z0: -28.0, z1: 8.5, y: -0.17, n: 85, fn: 32 },
-      // Residential front & side lawns
-      { x0: -63.0, x1: -55.0, z0: 46.0, z1: 86.0, y: -0.17, n: 90, fn: 32 },
-      { x0: -63.0, x1: -55.0, z0: -26.0, z1: 24.0, y: -0.17, n: 85, fn: 28 },
-      { x0: -98.0, x1: -82.0, z0: 48.0, z1: 84.0, y: -0.17, n: 65, fn: 20 },
-      // South & North greenbelts
-      { x0: -34.0, x1: 30.0, z0: 102.5, z1: 108.0, y: -0.17, n: 75, fn: 24 },
-      { x0: 50.0, x1: 102.0, z0: 102.5, z1: 108.0, y: -0.17, n: 65, fn: 18 },
-      { x0: -34.0, x1: 30.0, z0: -46.8, z1: -44.8, y: -0.17, n: 45, fn: 16 }
+      // Chunk 0: Central Park 4 turf quadrants
+      { chunk: 0, x0: 5.8, x1: 15.1, z0: 49.4, z1: 63.4, y: 0.11, n: 105, fn: 45 },
+      { chunk: 0, x0: 19.9, x1: 29.2, z0: 49.4, z1: 63.4, y: 0.11, n: 105, fn: 45 },
+      { chunk: 0, x0: 5.8, x1: 15.1, z0: 68.6, z1: 82.6, y: 0.11, n: 105, fn: 45 },
+      { chunk: 0, x0: 19.9, x1: 29.2, z0: 68.6, z1: 82.6, y: 0.11, n: 105, fn: 45 },
+      // Chunk 1: Garage side greenbelts (West & East lawns)
+      { chunk: 1, x0: -38.0, x1: -27.5, z0: -28.0, z1: 8.5, y: -0.17, n: 85, fn: 32 },
+      { chunk: 1, x0: 21.5, x1: 31.8, z0: -28.0, z1: 8.5, y: -0.17, n: 85, fn: 32 },
+      // Chunk 2: Residential front & side lawns
+      { chunk: 2, x0: -63.0, x1: -55.0, z0: 46.0, z1: 86.0, y: -0.17, n: 90, fn: 32 },
+      { chunk: 2, x0: -63.0, x1: -55.0, z0: -26.0, z1: 24.0, y: -0.17, n: 85, fn: 28 },
+      { chunk: 2, x0: -98.0, x1: -82.0, z0: 48.0, z1: 84.0, y: -0.17, n: 65, fn: 20 },
+      // Chunk 3: South waterfront greenbelt
+      { chunk: 3, x0: -34.0, x1: 30.0, z0: 102.5, z1: 108.0, y: -0.17, n: 75, fn: 24 },
+      { chunk: 3, x0: 50.0, x1: 102.0, z0: 102.5, z1: 108.0, y: -0.17, n: 65, fn: 18 },
+      // Chunk 4: North greenbelt
+      { chunk: 4, x0: -34.0, x1: 30.0, z0: -46.8, z1: -44.8, y: -0.17, n: 45, fn: 16 }
     ];
 
-    const grassSpots = [];
-    const flowerSpots = [];
+    const chunkGrass = [[], [], [], [], []];
+    const chunkFlowers = [[], [], [], [], []];
 
     const isClearOfFountain = (x, z) => {
       const dx = x - 17.5;
@@ -1794,20 +1927,20 @@ class CityWorld {
         const px = z.x0 + rand() * (z.x1 - z.x0);
         const pz = z.z0 + rand() * (z.z1 - z.z0);
         if (!isClearOfFountain(px, pz)) continue;
-        grassSpots.push([px, z.y, pz, 0.72 + rand() * 0.65, rand() * Math.PI * 2]);
+        chunkGrass[z.chunk].push([px, z.y, pz, 0.72 + rand() * 0.65, rand() * Math.PI * 2]);
       }
       for (let i = 0; i < z.fn; i++) {
         const px = z.x0 + rand() * (z.x1 - z.x0);
         const pz = z.z0 + rand() * (z.z1 - z.z0);
         if (!isClearOfFountain(px, pz)) continue;
-        flowerSpots.push([px, z.y, pz, 0.8 + rand() * 0.45, rand() * Math.PI * 2]);
+        chunkFlowers[z.chunk].push([px, z.y, pz, 0.8 + rand() * 0.45, rand() * Math.PI * 2]);
       }
     });
 
     const dummy = new THREE.Object3D();
     const tmpCol = new THREE.Color();
 
-    // 1) Waving Instanced Grass Tufts
+    // Shared geometries & wind-swaying materials across all flora chunks
     const grassGeo = buildTuftGeo();
     const grassMat = this._applyWindSway(
       new THREE.MeshLambertMaterial({ color: 0xffffff, side: THREE.DoubleSide }),
@@ -1815,27 +1948,9 @@ class CityWorld {
       2.55,
       0.0
     );
-    const grassMesh = new THREE.InstancedMesh(grassGeo, grassMat, grassSpots.length);
-    const grassPalette = ['#22c55e', '#4ade80', '#16a34a', '#84cc16', '#15803d'];
-    for (let i = 0; i < grassSpots.length; i++) {
-      const [gx, gy, gz, sc, ry] = grassSpots[i];
-      dummy.position.set(gx, gy, gz);
-      dummy.rotation.set(0, ry, 0);
-      dummy.scale.set(sc, sc * (0.85 + (i % 4) * 0.12), sc);
-      dummy.updateMatrix();
-      grassMesh.setMatrixAt(i, dummy.matrix);
-      tmpCol.copy(this._srgbColor(grassPalette[i % grassPalette.length]));
-      grassMesh.setColorAt(i, tmpCol);
-    }
-    grassMesh.instanceMatrix.needsUpdate = true;
-    if (grassMesh.instanceColor) grassMesh.instanceColor.needsUpdate = true;
-    floraGroup.add(grassMesh);
-
-    // 2) Waving Instanced Flowers (stems + vibrant colorful blossoms synced with identical wind shader!)
     const stemGeo = new THREE.BoxGeometry(0.055, 0.42, 0.055);
     stemGeo.translate(0, 0.21, 0);
     const stemMat = this._applyWindSway(this._makeLambert('#15803d'), 0.30, 2.55, 0.0);
-
     const blossomGeo = new THREE.DodecahedronGeometry(0.125, 0);
     blossomGeo.translate(0, 0.44, 0);
     const blossomMat = this._applyWindSway(
@@ -1845,31 +1960,85 @@ class CityWorld {
       0.0
     );
 
-    const stemMesh = new THREE.InstancedMesh(stemGeo, stemMat, flowerSpots.length);
-    const blossomMesh = new THREE.InstancedMesh(blossomGeo, blossomMat, flowerSpots.length);
+    const grassPalette = ['#22c55e', '#4ade80', '#16a34a', '#84cc16', '#15803d'];
     const flowerColors = ['#facc15', '#fb7185', '#f472b6', '#60a5fa', '#fb923c', '#fef08a', '#c084fc', '#ffffff'];
 
-    for (let i = 0; i < flowerSpots.length; i++) {
-      const [fx, fy, fz, sc, ry] = flowerSpots[i];
-      dummy.position.set(fx, fy, fz);
-      dummy.rotation.set(0, ry, 0);
-      dummy.scale.set(sc, sc, sc);
-      dummy.updateMatrix();
-      stemMesh.setMatrixAt(i, dummy.matrix);
-      blossomMesh.setMatrixAt(i, dummy.matrix);
-      tmpCol.copy(this._srgbColor(flowerColors[i % flowerColors.length]));
-      blossomMesh.setColorAt(i, tmpCol);
-    }
-    stemMesh.instanceMatrix.needsUpdate = true;
-    blossomMesh.instanceMatrix.needsUpdate = true;
-    if (blossomMesh.instanceColor) blossomMesh.instanceColor.needsUpdate = true;
-    floraGroup.add(stemMesh, blossomMesh);
+    for (let cIdx = 0; cIdx < chunkGrass.length; cIdx++) {
+      const gSpots = chunkGrass[cIdx];
+      const fSpots = chunkFlowers[cIdx];
+      if (!gSpots.length && !fSpots.length) continue;
 
+      const cGroup = new THREE.Group();
+      cGroup.name = `FloraChunk_${cIdx}`;
+      let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+
+      if (gSpots.length > 0) {
+        const grassMesh = new THREE.InstancedMesh(grassGeo, grassMat, gSpots.length);
+        grassMesh.castShadow = false;
+        grassMesh.receiveShadow = false;
+        grassMesh.frustumCulled = false;
+        for (let i = 0; i < gSpots.length; i++) {
+          const [gx, gy, gz, sc, ry] = gSpots[i];
+          if (gx < minX) minX = gx;
+          if (gx > maxX) maxX = gx;
+          if (gz < minZ) minZ = gz;
+          if (gz > maxZ) maxZ = gz;
+          dummy.position.set(gx, gy, gz);
+          dummy.rotation.set(0, ry, 0);
+          dummy.scale.set(sc, sc * (0.85 + (i % 4) * 0.12), sc);
+          dummy.updateMatrix();
+          grassMesh.setMatrixAt(i, dummy.matrix);
+          tmpCol.copy(this._srgbColor(grassPalette[i % grassPalette.length]));
+          grassMesh.setColorAt(i, tmpCol);
+        }
+        grassMesh.instanceMatrix.needsUpdate = true;
+        if (grassMesh.instanceColor) grassMesh.instanceColor.needsUpdate = true;
+        cGroup.add(grassMesh);
+      }
+
+      if (fSpots.length > 0) {
+        const stemMesh = new THREE.InstancedMesh(stemGeo, stemMat, fSpots.length);
+        const blossomMesh = new THREE.InstancedMesh(blossomGeo, blossomMat, fSpots.length);
+        stemMesh.castShadow = false;
+        stemMesh.receiveShadow = false;
+        stemMesh.frustumCulled = false;
+        blossomMesh.castShadow = false;
+        blossomMesh.receiveShadow = false;
+        blossomMesh.frustumCulled = false;
+        for (let i = 0; i < fSpots.length; i++) {
+          const [fx, fy, fz, sc, ry] = fSpots[i];
+          if (fx < minX) minX = fx;
+          if (fx > maxX) maxX = fx;
+          if (fz < minZ) minZ = fz;
+          if (fz > maxZ) maxZ = fz;
+          dummy.position.set(fx, fy, fz);
+          dummy.rotation.set(0, ry, 0);
+          dummy.scale.set(sc, sc, sc);
+          dummy.updateMatrix();
+          stemMesh.setMatrixAt(i, dummy.matrix);
+          blossomMesh.setMatrixAt(i, dummy.matrix);
+          tmpCol.copy(this._srgbColor(flowerColors[i % flowerColors.length]));
+          blossomMesh.setColorAt(i, tmpCol);
+        }
+        stemMesh.instanceMatrix.needsUpdate = true;
+        blossomMesh.instanceMatrix.needsUpdate = true;
+        if (blossomMesh.instanceColor) blossomMesh.instanceColor.needsUpdate = true;
+        cGroup.add(stemMesh, blossomMesh);
+      }
+
+      floraGroup.add(cGroup);
+      const cx = (minX + maxX) * 0.5;
+      const cz = (minZ + maxZ) * 0.5;
+      const rad = Math.hypot((maxX - minX) * 0.5 + 2, 2, (maxZ - minZ) * 0.5 + 2);
+      this._registerCullChunk(cGroup, cx, 0.3, cz, rad, 130, false);
+    }
+
+    this.game._freezeStatic(floraGroup);
     this.root.add(floraGroup);
   }
 
   /* =========================================================
-     8C. LUSH BOUNDARY FOREST ENCIRCLING THE ENTIRE CITY
+     8C. LUSH BOUNDARY FOREST (4-BAND FRUSTUM-CULLED WOODLANDS)
      ========================================================= */
   _buildBoundaryForest() {
     const forestGroup = new THREE.Group();
@@ -1888,110 +2057,128 @@ class CityWorld {
       return false;
     };
 
-    const pines = [];
-    const oaks = [];
+    // Shared pine & oak geometries/materials across all 4 directional forest bands
+    const trunkGeo = new THREE.CylinderGeometry(0.36, 0.56, 3.8, 6);
+    const coneLowGeo = new THREE.ConeGeometry(2.85, 5.4, 7);
+    const coneTopGeo = new THREE.ConeGeometry(2.05, 4.4, 7);
+    const trunkMat = this._makeLambert('#5c3a21');
+    const coneLowMat = this._applyWindSway(new THREE.MeshLambertMaterial({ color: 0xffffff }), 0.065, 1.5, -2.8);
+    const coneTopMat = this._applyWindSway(new THREE.MeshLambertMaterial({ color: 0xffffff }), 0.095, 1.65, -2.2);
 
-    const addBand = (xMin, xMax, zMin, zMax, count) => {
-      for (let i = 0; i < count; i++) {
-        const x = xMin + rand() * (xMax - xMin);
-        const z = zMin + rand() * (zMax - zMin);
-        if (isOnHighway(x, z)) continue;
-        const sc = 1.05 + rand() * 0.95;
-        const ry = rand() * Math.PI * 2;
-        if (rand() < 0.72) pines.push([x, z, sc, ry]);
-        else oaks.push([x, z, sc, ry]);
-      }
-    };
-
-    // Dense 4-sided woodland border framing every edge of the city skyline
-    addBand(-172, -124, -148, 158, 125); // West Woods
-    addBand(124, 172, -148, 158, 125);   // East Woods
-    addBand(-130, 130, -150, -100, 110); // North Alpine Woods
-    addBand(-130, 130, 108, 158, 110);   // South Waterfront Woods
+    const oTrunkGeo = new THREE.CylinderGeometry(0.42, 0.62, 4.0, 6);
+    const oCrownGeo = new THREE.DodecahedronGeometry(3.1, 0);
+    const oTrunkMat = this._makeLambert('#6b4423');
+    const oCrownMat = this._applyWindSway(new THREE.MeshLambertMaterial({ color: 0xffffff }), 0.085, 1.7, -3.1);
 
     const dummy = new THREE.Object3D();
     const tmpCol = new THREE.Color();
     const pineGreens = ['#14532d', '#166534', '#15803d', '#1e4620', '#2d6a4f'];
     const oakGreens = ['#166534', '#15803d', '#3f6212', '#22c55e', '#4d7c0f'];
 
-    // 1) Layered Pine Conifers (Trunk + Lower Tier Cone + Upper Tier Cone with GPU wind sway)
-    if (pines.length > 0) {
-      const trunkGeo = new THREE.CylinderGeometry(0.36, 0.56, 3.8, 6);
-      const coneLowGeo = new THREE.ConeGeometry(2.85, 5.4, 7);
-      const coneTopGeo = new THREE.ConeGeometry(2.05, 4.4, 7);
+    // Split into 8 compact directional sub-bands so off-screen woodland edges are 100% frustum-culled!
+    const bands = [
+      { name: 'WestN', xMin: -172, xMax: -124, zMin: -148, zMax: 5, count: 63 },
+      { name: 'WestS', xMin: -172, xMax: -124, zMin: 5, zMax: 158, count: 62 },
+      { name: 'EastN', xMin: 124, xMax: 172, zMin: -148, zMax: 5, count: 63 },
+      { name: 'EastS', xMin: 124, xMax: 172, zMin: 5, zMax: 158, count: 62 },
+      { name: 'NorthW', xMin: -130, xMax: 0, zMin: -150, zMax: -100, count: 55 },
+      { name: 'NorthE', xMin: 0, xMax: 130, zMin: -150, zMax: -100, count: 55 },
+      { name: 'SouthW', xMin: -130, xMax: 0, zMin: 108, zMax: 158, count: 55 },
+      { name: 'SouthE', xMin: 0, xMax: 130, zMin: 108, zMax: 158, count: 55 }
+    ];
 
-      const trunkMat = this._makeLambert('#5c3a21');
-      const coneLowMat = this._applyWindSway(new THREE.MeshLambertMaterial({ color: 0xffffff }), 0.065, 1.5, -2.8);
-      const coneTopMat = this._applyWindSway(new THREE.MeshLambertMaterial({ color: 0xffffff }), 0.095, 1.65, -2.2);
+    bands.forEach((band) => {
+      const pines = [];
+      const oaks = [];
+      for (let i = 0; i < band.count; i++) {
+        const x = band.xMin + rand() * (band.xMax - band.xMin);
+        const z = band.zMin + rand() * (band.zMax - band.zMin);
+        if (isOnHighway(x, z)) continue;
+        const sc = 1.05 + rand() * 0.95;
+        const ry = rand() * Math.PI * 2;
+        if (rand() < 0.72) pines.push([x, z, sc, ry]);
+        else oaks.push([x, z, sc, ry]);
+      }
+      if (!pines.length && !oaks.length) return;
 
-      const pTrunks = new THREE.InstancedMesh(trunkGeo, trunkMat, pines.length);
-      const pLow = new THREE.InstancedMesh(coneLowGeo, coneLowMat, pines.length);
-      const pTop = new THREE.InstancedMesh(coneTopGeo, coneTopMat, pines.length);
+      const bGroup = new THREE.Group();
+      bGroup.name = `ForestBand_${band.name}`;
 
-      for (let i = 0; i < pines.length; i++) {
-        const [x, z, sc, ry] = pines[i];
-        dummy.position.set(x, 1.7 * sc - 0.2, z);
-        dummy.rotation.set(0, ry, 0);
-        dummy.scale.set(sc, sc, sc);
-        dummy.updateMatrix();
-        pTrunks.setMatrixAt(i, dummy.matrix);
+      if (pines.length > 0) {
+        const pTrunks = new THREE.InstancedMesh(trunkGeo, trunkMat, pines.length);
+        const pLow = new THREE.InstancedMesh(coneLowGeo, coneLowMat, pines.length);
+        const pTop = new THREE.InstancedMesh(coneTopGeo, coneTopMat, pines.length);
+        pTrunks.frustumCulled = false;
+        pLow.frustumCulled = false;
+        pTop.frustumCulled = false;
 
-        dummy.position.set(x, 5.2 * sc - 0.2, z);
-        dummy.scale.set(sc, sc, sc);
-        dummy.updateMatrix();
-        pLow.setMatrixAt(i, dummy.matrix);
+        for (let i = 0; i < pines.length; i++) {
+          const [x, z, sc, ry] = pines[i];
+          dummy.position.set(x, 1.7 * sc - 0.2, z);
+          dummy.rotation.set(0, ry, 0);
+          dummy.scale.set(sc, sc, sc);
+          dummy.updateMatrix();
+          pTrunks.setMatrixAt(i, dummy.matrix);
 
-        dummy.position.set(x, 8.2 * sc - 0.2, z);
-        dummy.scale.set(sc, sc, sc);
-        dummy.updateMatrix();
-        pTop.setMatrixAt(i, dummy.matrix);
+          dummy.position.set(x, 5.2 * sc - 0.2, z);
+          dummy.scale.set(sc, sc, sc);
+          dummy.updateMatrix();
+          pLow.setMatrixAt(i, dummy.matrix);
 
-        tmpCol.copy(this._srgbColor(pineGreens[i % pineGreens.length]));
-        pLow.setColorAt(i, tmpCol);
-        tmpCol.multiplyScalar(1.12);
-        pTop.setColorAt(i, tmpCol);
+          dummy.position.set(x, 8.2 * sc - 0.2, z);
+          dummy.scale.set(sc, sc, sc);
+          dummy.updateMatrix();
+          pTop.setMatrixAt(i, dummy.matrix);
+
+          tmpCol.copy(this._srgbColor(pineGreens[i % pineGreens.length]));
+          pLow.setColorAt(i, tmpCol);
+          tmpCol.multiplyScalar(1.12);
+          pTop.setColorAt(i, tmpCol);
+        }
+        pTrunks.instanceMatrix.needsUpdate = true;
+        pLow.instanceMatrix.needsUpdate = true;
+        pTop.instanceMatrix.needsUpdate = true;
+        if (pLow.instanceColor) pLow.instanceColor.needsUpdate = true;
+        if (pTop.instanceColor) pTop.instanceColor.needsUpdate = true;
+        bGroup.add(pTrunks, pLow, pTop);
       }
 
-      pTrunks.instanceMatrix.needsUpdate = true;
-      pLow.instanceMatrix.needsUpdate = true;
-      pTop.instanceMatrix.needsUpdate = true;
-      if (pLow.instanceColor) pLow.instanceColor.needsUpdate = true;
-      if (pTop.instanceColor) pTop.instanceColor.needsUpdate = true;
-      forestGroup.add(pTrunks, pLow, pTop);
-    }
+      if (oaks.length > 0) {
+        const oTrunks = new THREE.InstancedMesh(oTrunkGeo, oTrunkMat, oaks.length);
+        const oCrowns = new THREE.InstancedMesh(oCrownGeo, oCrownMat, oaks.length);
+        oTrunks.frustumCulled = false;
+        oCrowns.frustumCulled = false;
 
-    // 2) Broadleaf Forest Oaks interspersed through the woods
-    if (oaks.length > 0) {
-      const oTrunkGeo = new THREE.CylinderGeometry(0.42, 0.62, 4.0, 6);
-      const oCrownGeo = new THREE.DodecahedronGeometry(3.1, 0);
-      const oTrunkMat = this._makeLambert('#6b4423');
-      const oCrownMat = this._applyWindSway(new THREE.MeshLambertMaterial({ color: 0xffffff }), 0.085, 1.7, -3.1);
+        for (let i = 0; i < oaks.length; i++) {
+          const [x, z, sc, ry] = oaks[i];
+          dummy.position.set(x, 1.8 * sc - 0.2, z);
+          dummy.rotation.set(0, ry, 0);
+          dummy.scale.set(sc, sc, sc);
+          dummy.updateMatrix();
+          oTrunks.setMatrixAt(i, dummy.matrix);
 
-      const oTrunks = new THREE.InstancedMesh(oTrunkGeo, oTrunkMat, oaks.length);
-      const oCrowns = new THREE.InstancedMesh(oCrownGeo, oCrownMat, oaks.length);
+          dummy.position.set(x, 5.1 * sc - 0.2, z);
+          dummy.scale.set(sc * 1.1, sc * 0.9, sc * 1.1);
+          dummy.updateMatrix();
+          oCrowns.setMatrixAt(i, dummy.matrix);
 
-      for (let i = 0; i < oaks.length; i++) {
-        const [x, z, sc, ry] = oaks[i];
-        dummy.position.set(x, 1.8 * sc - 0.2, z);
-        dummy.rotation.set(0, ry, 0);
-        dummy.scale.set(sc, sc, sc);
-        dummy.updateMatrix();
-        oTrunks.setMatrixAt(i, dummy.matrix);
-
-        dummy.position.set(x, 5.1 * sc - 0.2, z);
-        dummy.scale.set(sc * 1.1, sc * 0.9, sc * 1.1);
-        dummy.updateMatrix();
-        oCrowns.setMatrixAt(i, dummy.matrix);
-
-        tmpCol.copy(this._srgbColor(oakGreens[i % oakGreens.length]));
-        oCrowns.setColorAt(i, tmpCol);
+          tmpCol.copy(this._srgbColor(oakGreens[i % oakGreens.length]));
+          oCrowns.setColorAt(i, tmpCol);
+        }
+        oTrunks.instanceMatrix.needsUpdate = true;
+        oCrowns.instanceMatrix.needsUpdate = true;
+        if (oCrowns.instanceColor) oCrowns.instanceColor.needsUpdate = true;
+        bGroup.add(oTrunks, oCrowns);
       }
-      oTrunks.instanceMatrix.needsUpdate = true;
-      oCrowns.instanceMatrix.needsUpdate = true;
-      if (oCrowns.instanceColor) oCrowns.instanceColor.needsUpdate = true;
-      forestGroup.add(oTrunks, oCrowns);
-    }
 
+      forestGroup.add(bGroup);
+      const cx = (band.xMin + band.xMax) * 0.5;
+      const cz = (band.zMin + band.zMax) * 0.5;
+      const rad = Math.hypot((band.xMax - band.xMin) * 0.5 + 8, 14, (band.zMax - band.zMin) * 0.5 + 8);
+      this._registerCullChunk(bGroup, cx, 7.0, cz, rad, 310, false);
+    });
+
+    this.game._freezeStatic(forestGroup);
     this.root.add(forestGroup);
   }
 
@@ -2237,6 +2424,7 @@ class CityWorld {
     groundSkirt.frustumCulled = false;
     fogGroup.add(groundSkirt);
 
+    this.game._freezeStatic(fogGroup);
     this.root.add(fogGroup);
   }
 
@@ -2342,6 +2530,10 @@ class CityWorld {
   }
 
   _updateWalkingPedestrians(dt) {
+    const hasFrust = this._hasFrustum;
+    const cx = this._camPos.x;
+    const cz = this._camPos.z;
+    const sphere = this._tmpSphere;
     for (let i = 0; i < this.walkingPeds.length; i++) {
       const p = this.walkingPeds[i];
       p.dist = (p.dist + p.speed * dt) % p.loop.total;
@@ -2356,6 +2548,22 @@ class CityWorld {
       const t = (p.dist - seg.start) / Math.max(0.001, seg.len);
       const px = seg.ax + (seg.bx - seg.ax) * t;
       const pz = seg.az + (seg.bz - seg.az) * t;
+
+      if (hasFrust) {
+        const dx = px - cx;
+        const dz = pz - cz;
+        const dSq = dx * dx + dz * dz;
+        if (dSq > 105 * 105) {
+          p.holder.visible = false;
+          continue;
+        }
+        sphere.center.set(px, 1.1, pz);
+        sphere.radius = 2.8;
+        const inView = this._frustum.intersectsSphere(sphere);
+        const keep = inView || dSq < 30 * 30;
+        p.holder.visible = keep;
+        if (!keep) continue;
+      }
 
       if (!p.initialized) {
         p.yaw = seg.yaw;
@@ -2397,6 +2605,11 @@ class CityWorld {
     const wheelMat = this._makeLambert('#111827');
     const hubMat = this._makeLambert('#cbd5e1');
     const bumperMat = this._makeLambert('#334155');
+    // Shared wheel & hub geometries across all 14 traffic cars
+    const sharedWheelGeo = new THREE.CylinderGeometry(0.42, 0.42, 0.32, 10);
+    sharedWheelGeo.rotateZ(Math.PI / 2);
+    const sharedHubGeo = new THREE.CylinderGeometry(0.22, 0.22, 0.35, 8);
+    sharedHubGeo.rotateZ(Math.PI / 2);
 
     const buildTrafficCarMesh = (colorHex, style) => {
       const car = new THREE.Group();
@@ -2435,17 +2648,13 @@ class CityWorld {
         this._addBox(car, 0.38, 0.18, 0.1, tailLightMat, lx, 0.68, -len * 0.5 - 0.03, false, false);
       });
 
-      // 4 Rotating Wheels
+      // 4 Rotating Wheels (reusing shared geometries)
       const wheels = [];
-      const wGeo = new THREE.CylinderGeometry(0.42, 0.42, 0.32, 10);
-      wGeo.rotateZ(Math.PI / 2);
-      const hubGeo = new THREE.CylinderGeometry(0.22, 0.22, 0.35, 8);
-      hubGeo.rotateZ(Math.PI / 2);
       [[-wid * 0.48, len * 0.31], [wid * 0.48, len * 0.31], [-wid * 0.48, -len * 0.31], [wid * 0.48, -len * 0.31]].forEach(([wx, wz]) => {
         const wg = new THREE.Group();
         wg.position.set(wx, 0.42, wz);
-        wg.add(new THREE.Mesh(wGeo, wheelMat));
-        wg.add(new THREE.Mesh(hubGeo, hubMat));
+        wg.add(new THREE.Mesh(sharedWheelGeo, wheelMat));
+        wg.add(new THREE.Mesh(sharedHubGeo, hubMat));
         car.add(wg);
         wheels.push(wg);
       });
@@ -2547,6 +2756,7 @@ class CityWorld {
     else if (this.cycleMode === 'SUNSET') this.timeOfDay = 18.25;
     else if (this.cycleMode === 'NIGHT') this.timeOfDay = 23.0;
     this._updateAtmosphere(0);
+    this.syncCameraAndShadows();
   }
 
   getFormattedTime() {
@@ -2564,15 +2774,11 @@ class CityWorld {
       this.timeOfDay = (this.timeOfDay + (24 / this.dayDurationSec) * dt) % 24;
     }
 
-    // Keep sky dome centered on camera so horizon & stars stay infinitely distant
-    if (this.skyGroup && this.game.camera) {
-      this.skyGroup.position.set(this.game.camera.position.x, 0, this.game.camera.position.z);
-    }
-
     // Sun orbital angle: 6:00 = sunrise (0), 12:00 = zenith (PI/2), 18:00 = sunset (PI), 24:00 = nadir (3PI/2)
     const sunAngle = ((this.timeOfDay - 6) / 24) * Math.PI * 2;
     const sunSin = Math.sin(sunAngle);
     const sunCos = Math.cos(sunAngle);
+    this._sunSin = sunSin;
 
     // Slightly inclined celestial ecliptic for scenic shadows across garage & skyline
     this._sunDir.set(sunCos * 0.88, sunSin, sunCos * 0.42 + 0.22).normalize();
@@ -2592,31 +2798,18 @@ class CityWorld {
     const nightFactor = THREE.MathUtils.clamp((-sunSin + 0.08) / 0.28, 0, 1);
     const twilightFactor = Math.exp(-Math.pow((sunSin - 0.02) / 0.19, 2));
 
-    // Interpolate atmospheric sky gradient colors (sRGB -> Linear!)
-    const dayZenith = this._srgbColor('#1d4ed8');
-    const dayMid = this._srgbColor('#38bdf8');
-    const dayHorizon = this._srgbColor('#bae6fd');
-
-    const nightZenith = this._srgbColor('#030712');
-    const nightMid = this._srgbColor('#0b132b');
-    const nightHorizon = this._srgbColor('#172554');
-
-    const twiZenith = this._srgbColor('#312e81');
-    const twiMid = this._srgbColor('#f97316');
-    const twiHorizon = this._srgbColor('#fbbf24');
-
-    this._cZenith.copy(nightZenith).lerp(dayZenith, dayFactor).lerp(twiZenith, twilightFactor * 0.65);
-    this._cMid.copy(nightMid).lerp(dayMid, dayFactor).lerp(twiMid, twilightFactor * 0.72);
-    this._cHorizon.copy(nightHorizon).lerp(dayHorizon, dayFactor).lerp(twiHorizon, twilightFactor * 0.85);
+    // Zero-GC interpolation using pre-allocated linear-space sky palette
+    const pal = this._pal;
+    this._cZenith.copy(pal.nightZenith).lerp(pal.dayZenith, dayFactor).lerp(pal.twiZenith, twilightFactor * 0.65);
+    this._cMid.copy(pal.nightMid).lerp(pal.dayMid, dayFactor).lerp(pal.twiMid, twilightFactor * 0.72);
+    this._cHorizon.copy(pal.nightHorizon).lerp(pal.dayHorizon, dayFactor).lerp(pal.twiHorizon, twilightFactor * 0.85);
 
     if (this.skyUniforms) {
       this.skyUniforms.uZenithColor.value.copy(this._cZenith);
       this.skyUniforms.uMidColor.value.copy(this._cMid);
       this.skyUniforms.uHorizonColor.value.copy(this._cHorizon);
       this.skyUniforms.uSunDir.value.copy(this._sunDir);
-      this.skyUniforms.uSunGlowColor.value.copy(
-        twilightFactor > 0.25 ? this._srgbColor('#fb923c') : this._srgbColor('#fef08a')
-      );
+      this.skyUniforms.uSunGlowColor.value.copy(twilightFactor > 0.25 ? pal.sunGlowTwi : pal.sunGlowDay);
       this.skyUniforms.uSunGlowStrength.value = THREE.MathUtils.clamp(dayFactor * 0.5 + twilightFactor * 0.9, 0.05, 1.15);
     }
 
@@ -2637,38 +2830,29 @@ class CityWorld {
 
     // Cloud tint across day / sunset / night
     if (this.cloudMat) {
-      const cloudDay = this._srgbColor('#ffffff');
-      const cloudTwi = this._srgbColor('#fdba74');
-      const cloudNight = this._srgbColor('#1e293b');
-      this.cloudMat.color.copy(cloudNight).lerp(cloudDay, dayFactor).lerp(cloudTwi, twilightFactor * 0.7);
+      this.cloudMat.color.copy(pal.cloudNight).lerp(pal.cloudDay, dayFactor).lerp(pal.cloudTwi, twilightFactor * 0.7);
       this.cloudMat.opacity = 0.45 + dayFactor * 0.42;
     }
 
-    // Update main directional Sun/Moon light & Hemisphere fill light!
+    // Update main directional Sun/Moon light color & intensity (position & target tracked in syncCameraAndShadows)
     const sunLight = this.game.sunLight;
     const hemiLight = this.game.hemiLight;
     const rimLight = this.game.rimLight;
 
     if (sunLight) {
       if (sunSin >= -0.05) {
-        // Daytime / golden hour sunlight
-        sunLight.position.copy(this._sunDir).multiplyScalar(42);
-        if (sunLight.position.y < 8) sunLight.position.y = 8;
-        this._cSunColor.copy(this._srgbColor('#fff7e6')).lerp(this._srgbColor('#fb923c'), twilightFactor * 0.8);
+        this._cSunColor.copy(pal.sunDay).lerp(pal.sunTwi, twilightFactor * 0.8);
         sunLight.color.copy(this._cSunColor);
-        sunLight.intensity = 0.35 + dayFactor * 0.85;
+        sunLight.intensity = 0.42 + dayFactor * 0.78;
       } else {
-        // Cool silver moonlight so night gameplay stays crisp & readable
-        sunLight.position.copy(this._moonDir).multiplyScalar(42);
-        if (sunLight.position.y < 10) sunLight.position.y = 10;
-        sunLight.color.copy(this._srgbColor('#93c5fd'));
-        sunLight.intensity = 0.25 + nightFactor * 0.34;
+        sunLight.color.copy(pal.moonSilver);
+        sunLight.intensity = 0.30 + nightFactor * 0.32;
       }
     }
 
     if (hemiLight) {
-      this._cHemiSky.copy(this._srgbColor('#1e3a8a')).lerp(this._srgbColor('#dbeafe'), dayFactor).lerp(this._srgbColor('#fdba74'), twilightFactor * 0.4);
-      this._cHemiGnd.copy(this._srgbColor('#0f172a')).lerp(this._srgbColor('#334155'), dayFactor);
+      this._cHemiSky.copy(pal.hemiSkyNight).lerp(pal.hemiSkyDay, dayFactor).lerp(pal.hemiSkyTwi, twilightFactor * 0.4);
+      this._cHemiGnd.copy(pal.hemiGndNight).lerp(pal.hemiGndDay, dayFactor);
       hemiLight.color.copy(this._cHemiSky);
       hemiLight.groundColor.copy(this._cHemiGnd);
       hemiLight.intensity = 0.42 + dayFactor * 0.48;
@@ -2678,7 +2862,7 @@ class CityWorld {
       rimLight.intensity = 0.22 + (1 - dayFactor) * 0.18;
     }
 
-    // Dynamic Night City Lights: building windows, streetlamps, Ferris wheel & traffic lights!
+    // Dynamic Night City Lights: building windows & streetlamp halo visibility culling
     this._nightFactor = nightFactor;
     for (let i = 0; i < this.nightMaterials.windows.length; i++) {
       const w = this.nightMaterials.windows[i];
@@ -2687,9 +2871,140 @@ class CityWorld {
     if (this.lampGlowSpriteMat) {
       this.lampGlowSpriteMat.opacity = nightFactor * 0.85;
     }
+    if (this._lampHaloGroup) {
+      this._lampHaloGroup.visible = nightFactor > 0.02;
+    }
+  }
+
+  /**
+   * Called right after camera lookAt & updateMatrixWorld() before renderer.render().
+   * Keeps sky dome locked to camera, tracks directional shadows around the player/view
+   * with light-space texel snapping (zero shadow shimmer or disappearing shadows),
+   * and frustum/distance-culls city chunks every frame with zero 1-frame lag.
+   */
+  syncCameraAndShadows() {
+    const cam = this.game.camera;
+    if (!cam) return;
+
+    cam.updateMatrixWorld();
+    this._camPos.copy(cam.position);
+    cam.getWorldDirection(this._camFwd);
+
+    // 1) Center sky dome on exact current-frame camera XZ
+    if (this.skyGroup) {
+      this.skyGroup.position.set(this._camPos.x, 0, this._camPos.z);
+    }
+
+    // 2) Build exact current-frame camera frustum for spatial culling
+    this._projScreenMatrix.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
+    this._frustum.setFromProjectionMatrix(this._projScreenMatrix);
+    this._hasFrustum = true;
+
+    // 3) Track directional shadow frustum smoothly around player + forward look bias
+    //    with light-space texel snapping so shadows never crawl, shimmer, or disappear
+    const sunLight = this.game.sunLight;
+    if (sunLight) {
+      const useSun = this._sunSin >= -0.05;
+      this._lightDir.copy(useSun ? this._sunDir : this._moonDir);
+      // Enforce minimum sun/moon elevation >= 0.30 so tall skyscrapers & houses always cast crisp, grounded shadows
+      if (this._lightDir.y < 0.30) {
+        const horizLen = Math.hypot(this._lightDir.x, this._lightDir.z);
+        const targetHoriz = Math.sqrt(1 - 0.30 * 0.30);
+        if (horizLen > 0.001) {
+          const s = targetHoriz / horizLen;
+          this._lightDir.x *= s;
+          this._lightDir.z *= s;
+        } else {
+          this._lightDir.x = targetHoriz;
+          this._lightDir.z = 0;
+        }
+        this._lightDir.y = 0.30;
+      } else {
+        this._lightDir.normalize();
+      }
+
+      // Compute raw anchor near player (nudged gently forward in view so buildings ahead stay shadowed)
+      let ax = 0;
+      let ay = 0;
+      let az = -4;
+      if (this.game.screenMode !== 'MENU' && this.game.player && this.game.player.pos) {
+        const p = this.game.player.pos;
+        const fwdHorizLen = Math.hypot(this._camFwd.x, this._camFwd.z) || 1;
+        const leadDist = this.game.isMobile ? 9 : 14;
+        ax = p.x + (this._camFwd.x / fwdHorizLen) * leadDist;
+        ay = Math.min(Math.max(p.y, 0), 22);
+        az = p.z + (this._camFwd.z / fwdHorizLen) * leadDist;
+      }
+
+      // Light-space texel snapping eliminates shadow-edge swimming as the player walks
+      const halfExtent = this.game._shadowFrustumHalf || 78;
+      const mapSize = this.game._shadowMapSize || 2048;
+      const texelWorld = (halfExtent * 2) / mapSize;
+
+      this._lsRight.crossVectors(this._lsWorldUp, this._lightDir);
+      if (this._lsRight.lengthSq() < 1e-5) {
+        this._lsRight.set(1, 0, 0);
+      } else {
+        this._lsRight.normalize();
+      }
+      this._lsUp.crossVectors(this._lightDir, this._lsRight).normalize();
+
+      this._shadowTarget.set(ax, ay, az);
+      const projR = Math.round(this._shadowTarget.dot(this._lsRight) / texelWorld) * texelWorld;
+      const projU = Math.round(this._shadowTarget.dot(this._lsUp) / texelWorld) * texelWorld;
+      const projF = this._shadowTarget.dot(this._lightDir);
+
+      this._shadowTarget
+        .set(0, 0, 0)
+        .addScaledVector(this._lsRight, projR)
+        .addScaledVector(this._lsUp, projU)
+        .addScaledVector(this._lightDir, projF);
+
+      sunLight.target.position.copy(this._shadowTarget);
+      sunLight.target.updateMatrixWorld();
+      sunLight.position.copy(this._shadowTarget).addScaledVector(this._lightDir, 135);
+    }
+
+    // 4) Frustum + distance cull static spatial chunks (forest bands, flora chunks, houses, towers, trees)
+    const cx = this._camPos.x;
+    const cz = this._camPos.z;
+    const stx = this._shadowTarget.x;
+    const stz = this._shadowTarget.z;
+    const shadowKeepPad = (this.game._shadowFrustumHalf || 78) + 18;
+    const shadowsOn = this.game.settings && this.game.settings.shadows;
+    const chunks = this._cullChunks;
+
+    for (let i = 0; i < chunks.length; i++) {
+      const ch = chunks[i];
+      const sp = ch.sphere;
+      const dx = sp.center.x - cx;
+      const dz = sp.center.z - cz;
+      const distSq = dx * dx + dz * dz;
+
+      if (distSq > ch.maxDistSq) {
+        ch.obj.visible = false;
+        continue;
+      }
+
+      if (this._frustum.intersectsSphere(sp)) {
+        ch.obj.visible = true;
+      } else if (ch.keepForShadow && shadowsOn) {
+        // Keep shadow-casting buildings/houses/trees just behind the camera active so their shadows still fall in view!
+        const sdx = Math.abs(sp.center.x - stx);
+        const sdz = Math.abs(sp.center.z - stz);
+        const reach = shadowKeepPad + sp.radius;
+        ch.obj.visible = sdx <= reach && sdz <= reach;
+      } else {
+        ch.obj.visible = false;
+      }
+    }
   }
 
   _updateTraffic(dt) {
+    const hasFrust = this._hasFrustum;
+    const cx = this._camPos.x;
+    const cz = this._camPos.z;
+    const sphere = this._tmpSphere;
     for (let i = 0; i < this.trafficCars.length; i++) {
       const tc = this.trafficCars[i];
       tc.dist = (tc.dist + tc.speed * dt) % tc.loop.total;
@@ -2706,6 +3021,23 @@ class CityWorld {
       const t = (tc.dist - seg.start) / Math.max(0.001, seg.len);
       const px = seg.ax + (seg.bx - seg.ax) * t;
       const pz = seg.az + (seg.bz - seg.az) * t;
+
+      if (hasFrust) {
+        const dx = px - cx;
+        const dz = pz - cz;
+        const dSq = dx * dx + dz * dz;
+        if (dSq > 175 * 175) {
+          tc.mesh.visible = false;
+          continue;
+        }
+        sphere.center.set(px, 1.2, pz);
+        sphere.radius = 4.2;
+        const inView = this._frustum.intersectsSphere(sphere);
+        const keep = inView || dSq < 46 * 46;
+        tc.mesh.visible = keep;
+        if (!keep) continue;
+      }
+
       tc.mesh.position.set(px, -0.04, pz);
 
       if (!tc.initialized) {
@@ -2730,6 +3062,21 @@ class CityWorld {
   _updateFerrisWheel(dt, elapsed) {
     if (!this.ferrisWheel) return;
     this.ferrisWheel.angle = (this.ferrisWheel.angle + this.ferrisWheel.speed * dt) % (Math.PI * 2);
+
+    // Skip rotor/gondola/LED updates when Ferris wheel is completely outside view & far away
+    if (this._hasFrustum && this.ferrisWheel.sphere && !this.game.ferrisRide?.active) {
+      const sp = this.ferrisWheel.sphere;
+      const dx = sp.center.x - this._camPos.x;
+      const dz = sp.center.z - this._camPos.z;
+      const dSq = dx * dx + dz * dz;
+      const inView = this._frustum.intersectsSphere(sp);
+      const keep = inView || dSq < 95 * 95;
+      this.ferrisWheel.group.visible = keep;
+      if (!keep) return;
+    } else if (this.ferrisWheel.group) {
+      this.ferrisWheel.group.visible = true;
+    }
+
     this.ferrisWheel.rotor.rotation.z = this.ferrisWheel.angle;
     // Counter-rotate every passenger gondola so riders stay perfectly upright!
     const gs = this.ferrisWheel.gondolas;
@@ -2757,6 +3104,7 @@ class CityWorld {
 
   update(dt, elapsed) {
     this.windUniform.value = elapsed;
+    this._cullFrame++;
     this._updateAtmosphere(dt);
     this._updateTraffic(dt);
     this._updateFerrisWheel(dt, elapsed);

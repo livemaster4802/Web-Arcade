@@ -386,21 +386,25 @@ class CarRepairTycoonGame {
     this.hemiLight = hemi;
 
     const sun = new THREE.DirectionalLight(0xfff5e0, 1.05);
-    sun.position.set(16, 30, 18);
+    sun.position.set(45, 95, 55);
     sun.castShadow = this.settings.shadows;
-    sun.shadow.mapSize.width = this.isMobile ? 512 : 1024;
-    sun.shadow.mapSize.height = this.isMobile ? 512 : 1024;
-    sun.shadow.bias = -0.0004;
-    sun.shadow.normalBias = 0.02;
-    const d = 32;
+    const shadowMapSize = this.isMobile ? 1024 : 2048;
+    sun.shadow.mapSize.width = shadowMapSize;
+    sun.shadow.mapSize.height = shadowMapSize;
+    sun.shadow.bias = -0.00028;
+    sun.shadow.normalBias = 0.035;
+    const d = this.isMobile ? 56 : 78;
     sun.shadow.camera.left = -d;
     sun.shadow.camera.right = d;
     sun.shadow.camera.top = d;
     sun.shadow.camera.bottom = -d;
-    sun.shadow.camera.near = 2;
-    sun.shadow.camera.far = 90;
+    sun.shadow.camera.near = 1;
+    sun.shadow.camera.far = 280;
     this.scene.add(sun);
+    this.scene.add(sun.target);
     this.sunLight = sun;
+    this._shadowFrustumHalf = d;
+    this._shadowMapSize = shadowMapSize;
 
     const rim = new THREE.DirectionalLight(0x93c5fd, 0.32);
     rim.position.set(-20, 14, -18);
@@ -1596,6 +1600,8 @@ class CarRepairTycoonGame {
 
     if (partMeshes.head) {
       const curvedFace = this._createCurvedHeadFaceMesh(partMeshes.head, faceId || 'smile');
+      curvedFace.mesh.castShadow = false;
+      curvedFace.mesh.receiveShadow = false;
       rigRoot.add(curvedFace.mesh);
       mats.face = curvedFace.mat;
       mats.faceMesh = curvedFace.mesh;
@@ -1644,12 +1650,19 @@ class CarRepairTycoonGame {
       };
       const torso = new THREE.Mesh(new THREE.BoxGeometry(1.5, 1.6, 0.8), this.avatarMats.torso);
       torso.position.y = 2.2;
+      torso.castShadow = true;
+      torso.receiveShadow = true;
       this.avatarGroup.add(torso);
       this.leftArmPivot = new THREE.Group();
       this.rightArmPivot = new THREE.Group();
       this.leftLegPivot = new THREE.Group();
       this.rightLegPivot = new THREE.Group();
     }
+
+    // Keep player meshes always included in both camera & shadow passes so player shadow never drops out
+    this.avatarGroup.traverse((c) => {
+      if (c.isMesh) c.frustumCulled = false;
+    });
 
     this._applyAvatarColors();
     this.avatarGroup.scale.setScalar(this.player.modelScale);
@@ -4007,6 +4020,7 @@ class CarRepairTycoonGame {
     this.instancedParticles = new THREE.InstancedMesh(geo, mat, this.MAX_PARTICLES);
     this.instancedParticles.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.instancedParticles.frustumCulled = false;
+    this.instancedParticles.visible = false;
 
     const zero = new THREE.Matrix4().makeScale(0, 0, 0);
     for (let i = 0; i < this.MAX_PARTICLES; i++) {
@@ -4027,6 +4041,7 @@ class CarRepairTycoonGame {
     this.instancedSmoke = new THREE.InstancedMesh(geo, mat, this.MAX_SMOKE);
     this.instancedSmoke.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.instancedSmoke.frustumCulled = false;
+    this.instancedSmoke.visible = false;
 
     const zero = new THREE.Matrix4().makeScale(0, 0, 0);
     for (let i = 0; i < this.MAX_SMOKE; i++) {
@@ -4043,6 +4058,7 @@ class CarRepairTycoonGame {
 
   _spawnSmokePuff(x, y, z) {
     if (!this.instancedSmoke || this.smokePool.length === 0) return;
+    this.instancedSmoke.visible = true;
     const p = this.smokePool[this.smokeCursor];
     this.smokeCursor = (this.smokeCursor + 1) % this.MAX_SMOKE;
     p.active = true;
@@ -4057,8 +4073,9 @@ class CarRepairTycoonGame {
   }
 
   _updateSmokePool(dt) {
-    if (!this.instancedSmoke) return;
+    if (!this.instancedSmoke || !this.instancedSmoke.visible) return;
     let dirty = false;
+    let aliveCount = 0;
     this._q.identity();
     for (let i = 0; i < this.MAX_SMOKE; i++) {
       const p = this.smokePool[i];
@@ -4068,6 +4085,7 @@ class CarRepairTycoonGame {
         p.active = false;
         this._s.set(0, 0, 0);
       } else {
+        aliveCount++;
         const age = 1 - p.life / p.maxLife; // 0 -> 1
         p.x += p.vx * dt;
         p.y += p.vy * dt;
@@ -4084,9 +4102,12 @@ class CarRepairTycoonGame {
       dirty = true;
     }
     if (dirty) this.instancedSmoke.instanceMatrix.needsUpdate = true;
+    if (aliveCount === 0) this.instancedSmoke.visible = false;
   }
 
   _spawnSparks(x, y, z, count = 10) {
+    if (!this.instancedParticles || this.particlePool.length === 0) return;
+    this.instancedParticles.visible = true;
     for (let i = 0; i < count; i++) {
       const p = this.particlePool[this.particleCursor];
       this.particleCursor = (this.particleCursor + 1) % this.MAX_PARTICLES;
@@ -5203,28 +5224,33 @@ class CarRepairTycoonGame {
     this._updateSimulation(dt, elapsed);
 
     let dirty = false;
-    this._q.identity();
-    for (let i = 0; i < this.MAX_PARTICLES; i++) {
-      const p = this.particlePool[i];
-      if (!p || !p.active) continue;
-      p.life -= dt;
-      if (p.life <= 0) {
-        p.active = false;
-        this._s.set(0, 0, 0);
-      } else {
-        p.x += p.vx * dt;
-        p.y += p.vy * dt;
-        p.z += p.vz * dt;
-        p.vy -= 16 * dt;
-        const sc = Math.max(0.01, p.life * 2);
-        this._s.set(sc, sc, sc);
+    let activeParticles = 0;
+    if (this.instancedParticles && this.instancedParticles.visible) {
+      this._q.identity();
+      for (let i = 0; i < this.MAX_PARTICLES; i++) {
+        const p = this.particlePool[i];
+        if (!p || !p.active) continue;
+        p.life -= dt;
+        if (p.life <= 0) {
+          p.active = false;
+          this._s.set(0, 0, 0);
+        } else {
+          activeParticles++;
+          p.x += p.vx * dt;
+          p.y += p.vy * dt;
+          p.z += p.vz * dt;
+          p.vy -= 16 * dt;
+          const sc = Math.max(0.01, p.life * 2);
+          this._s.set(sc, sc, sc);
+        }
+        this._v1.set(p.x, p.y, p.z);
+        this._m4.compose(this._v1, this._q, this._s);
+        this.instancedParticles.setMatrixAt(i, this._m4);
+        dirty = true;
       }
-      this._v1.set(p.x, p.y, p.z);
-      this._m4.compose(this._v1, this._q, this._s);
-      this.instancedParticles.setMatrixAt(i, this._m4);
-      dirty = true;
+      if (dirty) this.instancedParticles.instanceMatrix.needsUpdate = true;
+      if (activeParticles === 0) this.instancedParticles.visible = false;
     }
-    if (dirty && this.instancedParticles) this.instancedParticles.instanceMatrix.needsUpdate = true;
     this._updateSmokePool(dt);
 
     if (this.screenMode === 'MENU') {
@@ -5251,6 +5277,12 @@ class CarRepairTycoonGame {
       const desiredZ = this.cam.targetZ + Math.cos(this.cam.curYaw) * hDist;
       this._clampCameraToGarage(this.cam.targetX, this.cam.targetY, this.cam.targetZ, desiredX, desiredY, desiredZ);
       this.camera.lookAt(this.cam.targetX, this.cam.targetY, this.cam.targetZ);
+    }
+
+    // Sync shadow camera tracking & frustum culling to exact current-frame camera transform
+    this.camera.updateMatrixWorld();
+    if (this.cityWorld && this.cityWorld.syncCameraAndShadows) {
+      this.cityWorld.syncCameraAndShadows();
     }
 
     this.renderer.render(this.scene, this.camera);
