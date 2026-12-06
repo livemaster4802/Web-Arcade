@@ -5,8 +5,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-capable" content="yes">
-    <meta name="theme-color" content="#060911">
-    <title>Cyber Arena - Ultra-Optimized 2D Bot Shooter</title>
+    <meta name="theme-color" content="#050814">
+    <title>Arena.io - 2D Tactical .IO Bot Battle Royale</title>
     <style>
         * {
             margin: 0;
@@ -2020,19 +2020,60 @@
     
 
         /* =====================================================
-           CYBER ARENA UI UPGRADE — adaptive themes + feedback
+           ARENA.IO v2.0 UI UPGRADE — Neon-Vector .IO Synth-Grid
            ===================================================== */
         :root {
-            --ui-accent: #38bdf8;
-            --ui-accent-rgb: 56, 189, 248;
-            --ui-secondary: #818cf8;
-            --ui-glow: rgba(56, 189, 248, .28);
+            --ui-accent: #00f5d4;
+            --ui-accent-rgb: 0, 245, 212;
+            --ui-secondary: #ff2a85;
+            --ui-glow: rgba(0, 245, 212, .32);
         }
         #main-menu {
             background:
-                radial-gradient(ellipse at 18% 18%, rgba(var(--ui-accent-rgb), .16), transparent 42%),
-                radial-gradient(ellipse at 82% 78%, rgba(129, 140, 248, .12), transparent 44%),
-                radial-gradient(circle at 50% 42%, rgba(14, 24, 48, .45) 0%, rgba(4, 7, 15, .92) 100%);
+                radial-gradient(ellipse at 18% 18%, rgba(var(--ui-accent-rgb), .20), transparent 44%),
+                radial-gradient(ellipse at 82% 78%, rgba(255, 42, 133, .16), transparent 46%),
+                radial-gradient(circle at 50% 42%, rgba(15, 23, 46, .48) 0%, rgba(4, 7, 16, .93) 100%);
+        }
+        .feature-pill.lvl {
+            border-color: rgba(0, 245, 212, .55);
+            color: #00f5d4;
+            box-shadow: 0 0 14px rgba(0, 245, 212, .18);
+        }
+        .feature-pill.emp {
+            border-color: rgba(255, 42, 133, .55);
+            color: #ff2a85;
+            cursor: pointer;
+        }
+        #dash-btn {
+            position: fixed;
+            right: 22px;
+            bottom: 102px;
+            width: 58px;
+            height: 58px;
+            border-radius: 50%;
+            border: 2px solid rgba(0, 245, 212, .68);
+            background: radial-gradient(circle at 35% 30%, rgba(0, 245, 212, .32), rgba(9, 14, 28, .88));
+            color: #00f5d4;
+            font: 900 10px/1 system-ui, sans-serif;
+            letter-spacing: .8px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 2px;
+            box-shadow: 0 0 20px rgba(0, 245, 212, .28), inset 0 1px 0 rgba(255,255,255,.16);
+            z-index: 16;
+            cursor: pointer;
+            transition: transform .14s ease, border-color .16s ease, opacity .16s ease;
+        }
+        #dash-btn svg { width: 18px; height: 18px; }
+        #dash-btn:active { transform: scale(.92); }
+        #dash-btn.cooldown {
+            border-color: rgba(148, 163, 184, .38);
+            color: #94a3b8;
+            background: rgba(15, 23, 42, .78);
+            box-shadow: none;
+            opacity: .72;
         }
         h1 {
             background-image: linear-gradient(120deg, #f0f9ff 0%, var(--ui-accent) 48%, var(--ui-secondary) 100%);
@@ -2181,15 +2222,63 @@
         .lb-row:hover { color: var(--ui-accent); transform: translateX(-2px); }
         .feature-pill { transition: transform .18s ease, box-shadow .18s ease; }
         .feature-pill:hover { transform: translateY(-2px); box-shadow: 0 0 13px rgba(var(--ui-accent-rgb), .18); }
+        .lobby-hub-btn {
+            position: fixed;
+            top: 14px;
+            left: 14px;
+            z-index: 26;
+            height: 44px;
+            padding: 0 14px;
+            border-radius: 10px;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+            color: #e2e8f0;
+            background: rgba(15, 23, 42, .92);
+            border: 1px solid rgba(var(--ui-accent-rgb), .52);
+            font: 850 10px/1 system-ui, sans-serif;
+            letter-spacing: 1px;
+            text-transform: uppercase;
+            text-decoration: none;
+            cursor: pointer;
+            box-shadow: 0 5px 18px rgba(0,0,0,.32), 0 0 16px rgba(var(--ui-accent-rgb), .14);
+            transition: transform .18s ease, border-color .18s ease, box-shadow .18s ease, color .18s ease;
+        }
+        .lobby-hub-btn:hover {
+            transform: translateY(-2px);
+            border-color: var(--ui-accent);
+            color: var(--ui-accent);
+            box-shadow: 0 8px 24px rgba(var(--ui-accent-rgb), .26);
+        }
+        .lobby-hub-btn:active { transform: scale(.95); }
+        .lobby-hub-btn svg { width: 14px; height: 14px; flex: 0 0 14px; color: var(--ui-accent); }
+        .menu-btn.hub-return-btn {
+            border-color: rgba(255, 42, 133, .42);
+            background: linear-gradient(100deg, rgba(255, 42, 133, .11), rgba(14, 23, 42, .94));
+        }
+        .menu-btn.hub-return-btn .mb-icon {
+            color: #ff2a85;
+            background: rgba(255, 42, 133, .14);
+            border-color: rgba(255, 42, 133, .42);
+        }
+        .menu-btn.hub-return-btn:hover {
+            border-color: #ff2a85;
+            background: linear-gradient(100deg, rgba(255, 42, 133, .20), rgba(18, 28, 52, .96));
+            box-shadow: 0 0 22px rgba(255, 42, 133, .22);
+        }
         @media (max-width: 640px) {
             .theme-cycle-btn { top: max(10px, env(safe-area-inset-top)); right: 52px; min-width: 82px; height: 30px; padding: 0 7px; font-size: 8px; border-radius: 7px; }
             .theme-cycle-btn .theme-swatch { width: 8px; height: 8px; }
+            .lobby-hub-btn { top: max(10px, env(safe-area-inset-top)); left: 10px; height: 30px; padding: 0 9px; font-size: 8px; border-radius: 7px; gap: 5px; }
+            .lobby-hub-btn svg { width: 11px; height: 11px; }
             .menu-statusline { gap: 6px; padding: 6px 9px; margin-bottom: 8px; font-size: 8px; letter-spacing: .7px; }
             .loadout-random-btn { font-size: 8px; padding: 5px 7px; }
         }
         @media (orientation: landscape) and (max-height: 480px) {
             .menu-statusline { display: none; }
             .theme-cycle-btn { top: 8px; right: 62px; height: 34px; min-width: 94px; }
+            .lobby-hub-btn { top: 8px; left: 10px; height: 34px; padding: 0 10px; }
         }
         @media (prefers-reduced-motion: reduce) {
             .menu-statusline .status-dot { animation: none; }
@@ -2201,7 +2290,7 @@
 <body>
 
 <!-- Volcan Studio Loading Screen -->
-<div id="loading-screen" aria-busy="true" aria-label="Loading Cyber Arena">
+<div id="loading-screen" aria-busy="true" aria-label="Loading Arena.io">
     <div class="loading-grid"></div>
     <svg class="vs-logo" viewBox="0 0 200 160" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Volcan Studio logo">
         <!-- Outer ring -->
@@ -2246,12 +2335,14 @@
 <div id="ui-toast" role="status"></div>
 
 <div id="feature-hud" class="hidden">
+  <div class="feature-pill lvl" id="lvl-pill" title="Match .IO Level &amp; XP"><svg class="hud-ico" viewBox="0 0 16 16"><path fill="currentColor" d="M8 1 14 4.5v7L8 15 2 11.5v-7L8 1zm0 2.3L4 5.6v4.8l4 2.3 4-2.3V5.6L8 3.3z"/></svg><b id="lvl-status">LVL 1</b></div>
+  <div class="feature-pill emp" id="emp-pill" title="EMP Phase Dash (Press E / Q / Right-Click)"><svg class="hud-ico" viewBox="0 0 16 16"><path fill="currentColor" d="M9.5 1 3 9h4.5L6.5 15 13 7H8.5L9.5 1z"/></svg><b id="emp-status">EMP RDY</b></div>
   <div class="feature-pill boss" id="boss-pill" title="Boss Wave"><svg class="hud-ico" viewBox="0 0 16 16"><path fill="currentColor" d="M8 1a5 5 0 0 0-5 5v2.5L2 10v2h3v2h2v-2h2v2h2v-2h3v-2l-1-1.5V6a5 5 0 0 0-5-5zm-2 5.5a1.2 1.2 0 1 1 0 2.4 1.2 1.2 0 0 1 0-2.4zm4 0a1.2 1.2 0 1 1 0 2.4 1.2 1.2 0 0 1 0-2.4z"/></svg><b id="boss-status">—</b></div>
   <div class="feature-pill streak" id="streak-pill" title="Kill Streak"><svg class="hud-ico" viewBox="0 0 16 16"><path fill="currentColor" d="M8.5 1C8.5 1 12 4.2 12 8a4 4 0 0 1-8 0c0-1.5.7-3 1.7-4.1-.1 1.1.4 2 1.1 2.4C6.5 4.5 7.5 2.4 8.5 1z"/></svg><b id="streak-status">0</b></div>
   <div class="feature-pill risk" id="risk-pill" title="Risk Zone"><svg class="hud-ico" viewBox="0 0 16 16"><path fill="currentColor" d="M8 1.5 1 14h14L8 1.5zm-.8 4.5h1.6v4.2H7.2V6zm0 5.3h1.6v1.5H7.2v-1.5z"/></svg><b id="risk-status">OFF</b></div>
   <div class="feature-pill" id="bounty-pill" title="King Bounty"><svg class="hud-ico" viewBox="0 0 16 16"><path fill="currentColor" d="M2 12h12l-1.2-6.5-3.2 2.8L8 4 6.4 8.3 3.2 5.5 2 12zm0 1.5h12V15H2v-1.5z"/></svg><b id="bounty-status">500</b></div>
 </div>
-<div id="feature-panel" class="hidden"><strong id="feature-title">ARENA SYSTEMS</strong><span id="feature-message">Systems online.</span></div>
+<div id="feature-panel" class="hidden"><strong id="feature-title">ARENA.IO SYSTEMS</strong><span id="feature-message">Systems online.</span></div>
 
 
 <!-- In-Game HUD -->
@@ -2304,6 +2395,10 @@
 
 <!-- Touch Controls Overlay -->
 <div id="touch-controls" class="hidden">
+    <button id="dash-btn" type="button" title="EMP Phase Dash (E / Q / Right-Click)">
+        <svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 2a10 10 0 1 0 10 10A10 10 0 0 0 12 2zm1 14.5v-3.2H8.5L13 6.5v3.2h4.5L13 16.5z"/></svg>
+        <span id="dash-btn-label">EMP</span>
+    </button>
     <button id="sprint-btn" type="button" title="Sprint">
         <svg class="sprint-ico" viewBox="0 0 24 24"><path fill="currentColor" d="M13.5 2 5 13.5h6.5L9.5 22 19 10.5h-6.5L13.5 2z"/></svg>
     </button>
@@ -2311,19 +2406,23 @@
 
 <!-- Decorative Main Menu Screen -->
 <div id="main-menu" class="screen hidden">
+    <button id="lobby-hub-btn" class="lobby-hub-btn" type="button" title="Return to Web Arcade Hub">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M7.2 2.3 1.5 8l5.7 5.7 1.3-1.3L5.1 9H14V7H5.1l3.4-3.4-1.3-1.3z"/></svg>
+        <span>Return to Hub</span>
+    </button>
     <button id="lobby-fs-btn" class="hud-icon-btn lobby-fs-btn" type="button" title="Toggle Fullscreen (G)"><svg class="btn-ico" viewBox="0 0 16 16"><path fill="currentColor" d="M2 2h4.5v1.8H3.8v2.7H2V2zm7.5 0H14v4.5h-1.8V3.8H9.5V2zM2 9.5h1.8v2.7h2.7V14H2V9.5zm10.2 2.7V9.5H14V14H9.5v-1.8h2.7z"/></svg></button>
     <div class="menu-title-col">
     <div class="title-emblem">
         <span class="emblem-dot"></span>
-        <span>Neon Combat Simulation</span>
+        <span>Tactical .IO Battle Royale v2.0</span>
     </div>
-    <h1>Cyber Arena</h1>
+    <h1>Arena.io</h1>
     <div class="title-divider">
         <span class="line"></span>
         <span class="diamond"></span>
         <span class="line"></span>
     </div>
-    <p class="subtitle">Endless Circular Bot Battle Royale</p>
+    <p class="subtitle">Collect XP Orbs &bull; EMP Phase Dash &bull; Circular Royale</p>
     <div class="credits-pill"><span class="coin"></span><span id="menu-credits">0</span><small>CREDITS</small></div>
     </div><!-- /menu-title-col -->
 
@@ -2356,6 +2455,11 @@
         <button class="menu-btn" id="open-controls-btn" type="button">
             <span class="mb-icon">KEY</span>
             <span class="mb-text"><strong>Controls Guide</strong><small>Keyboard, touch &amp; pickups</small></span>
+            <span class="mb-arrow">&rsaquo;</span>
+        </button>
+        <button class="menu-btn hub-return-btn" id="return-hub-btn" type="button">
+            <span class="mb-icon">HUB</span>
+            <span class="mb-text"><strong>Return to Hub</strong><small>Exit to Web Arcade game selector</small></span>
             <span class="mb-arrow">&rsaquo;</span>
         </button>
     </div>
@@ -2483,27 +2587,29 @@
 <!-- Controls Guide Screen -->
 <div id="controls-screen" class="screen hidden">
     <h1>Controls</h1>
-    <p class="subtitle">Learn the arena in 30 seconds</p>
+    <p class="subtitle">Master Arena.io v2.0 in 30 seconds</p>
     <div class="menu-card panel-card">
         <div class="card-corners"></div>
         <div class="guide-grid">
             <div>
-                <div class="panel-section">Keyboard</div>
+                <div class="panel-section">Keyboard &amp; Mouse</div>
                 <div class="ctrl-row">Move<span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></span></div>
-                <div class="ctrl-row">Sprint<span><kbd>Shift</kbd></span></div>
+                <div class="ctrl-row">Sprint<span><kbd>Shift</kbd> / <kbd>Space</kbd></span></div>
+                <div class="ctrl-row">EMP Phase Dash<span><kbd>E</kbd> / <kbd>Q</kbd> / <kbd>R-Click</kbd></span></div>
                 <div class="ctrl-row">Pause<span><kbd>P</kbd><kbd>Esc</kbd></span></div>
                 <div class="ctrl-row">Sound / Music<span><kbd>M</kbd><kbd>N</kbd></span></div>
                 <div class="ctrl-row">Fullscreen<span><kbd>G</kbd></span></div>
                 <div class="panel-section">Controller</div>
                 <div class="ctrl-row">Move<span>Left stick</span></div>
-                <div class="ctrl-row">Sprint<span>RT / A</span></div>
+                <div class="ctrl-row">Sprint / EMP<span>RT / A / X</span></div>
                 <div class="ctrl-row">Pause<span>Menu</span></div>
             </div>
             <div>
-                <div class="panel-section">Touch</div>
+                <div class="panel-section">Touch &amp; Arena.io Mechanics</div>
                 <div class="ctrl-row">Move<span>Touch &amp; drag</span></div>
-                <div class="ctrl-row">Sprint<span>Hold <kbd>SPRINT</kbd></span></div>
-                <div class="ctrl-row">Shooting<span>Automatic</span></div>
+                <div class="ctrl-row">Sprint / EMP<span>Hold <kbd>SPRINT</kbd> / Tap <kbd>EMP</kbd></span></div>
+                <div class="ctrl-row">.IO XP Orbs<span>Level up to LVL 10 + Ricochet</span></div>
+                <div class="ctrl-row">Boost Pads<span>4 Warp Rings (+45% Speed)</span></div>
                 <div class="panel-section" style="margin-top:14px">Pickups</div>
                 <div class="pickup-list">
                     <div class="ctrl-row"><span><b class="success">+HP</b>Medkit</span><span class="muted">Heals</span></div>
@@ -2513,7 +2619,7 @@
                 </div>
             </div>
         </div>
-        <div class="guide-tip">Your weapon auto-locks the nearest bot in range. Sprinting drains stamina and speeds you up 65%, so use it to dodge or flee &mdash; when it hits zero you are exhausted until it recovers.</div>
+        <div class="guide-tip">Collect glowing .IO XP Orbs across the arena and from eliminated bots to evolve up to LVL 10 (+Max HP, +Damage &amp; Ricochet Plasma Bolts at LVL 2+). Trigger EMP Phase Dash (<kbd>E</kbd>/<kbd>Q</kbd>/Right-Click) to warp forward, stun nearby bots, and vaporize incoming enemy projectiles!</div>
     </div>
     <button class="primary-btn back-btn" id="controls-back-btn">Back</button>
 </div>
@@ -3374,22 +3480,22 @@ function resizeCanvas() {
     ctx.imageSmoothingEnabled = effectiveScale !== 1;
 }
 
-// Pre-rendered Offscreen Pattern for Arena Floor
+// Pre-rendered Offscreen Pattern for Arena.io Neon-Vector Synth-Grid Floor
 const gridPatternCanvas = document.createElement('canvas');
 gridPatternCanvas.width = 160;
 gridPatternCanvas.height = 160;
 const gpCtx = gridPatternCanvas.getContext('2d');
-gpCtx.fillStyle = '#0c1322';
+gpCtx.fillStyle = '#080b18';
 gpCtx.fillRect(0, 0, 160, 160);
-const tileGrad = gpCtx.createRadialGradient(80, 80, 6, 80, 80, 85);
-tileGrad.addColorStop(0, 'rgba(56, 189, 248, 0.075)');
-tileGrad.addColorStop(0.6, 'rgba(30, 41, 59, 0.25)');
-tileGrad.addColorStop(1, 'rgba(15, 23, 42, 0)');
+const tileGrad = gpCtx.createRadialGradient(80, 80, 6, 80, 80, 90);
+tileGrad.addColorStop(0, 'rgba(0, 245, 212, 0.085)');
+tileGrad.addColorStop(0.55, 'rgba(255, 42, 133, 0.035)');
+tileGrad.addColorStop(1, 'rgba(8, 11, 24, 0)');
 gpCtx.fillStyle = tileGrad;
 gpCtx.fillRect(0, 0, 160, 160);
 
-// Fine sub-grid
-gpCtx.strokeStyle = 'rgba(30, 41, 59, 0.45)';
+// Fine .IO vector sub-grid
+gpCtx.strokeStyle = 'rgba(0, 245, 212, 0.08)';
 gpCtx.lineWidth = 1;
 gpCtx.beginPath();
 gpCtx.moveTo(40, 0); gpCtx.lineTo(40, 160);
@@ -3398,8 +3504,8 @@ gpCtx.moveTo(0, 40); gpCtx.lineTo(160, 40);
 gpCtx.moveTo(0, 120); gpCtx.lineTo(160, 120);
 gpCtx.stroke();
 
-// Primary tactical grid
-gpCtx.strokeStyle = '#1e293b';
+// Primary .IO tactical grid
+gpCtx.strokeStyle = 'rgba(30, 58, 95, 0.65)';
 gpCtx.lineWidth = 1.5;
 gpCtx.beginPath();
 gpCtx.moveTo(80, 0); gpCtx.lineTo(80, 160);
@@ -3408,15 +3514,16 @@ gpCtx.moveTo(160, 0); gpCtx.lineTo(160, 160);
 gpCtx.moveTo(0, 160); gpCtx.lineTo(160, 160);
 gpCtx.stroke();
 
-// Glowing intersection crosshairs & nodes
-gpCtx.fillStyle = 'rgba(56, 189, 248, 0.34)';
+// Glowing .IO intersection crosshairs & synth nodes
+gpCtx.fillStyle = 'rgba(0, 245, 212, 0.46)';
 gpCtx.fillRect(78.5, 78.5, 3, 3);
+gpCtx.fillStyle = 'rgba(255, 42, 133, 0.42)';
 gpCtx.fillRect(158.5, 158.5, 3, 3);
-gpCtx.fillStyle = 'rgba(129, 140, 248, 0.22)';
-gpCtx.fillRect(79, 74, 2, 3);
-gpCtx.fillRect(79, 83, 2, 3);
-gpCtx.fillRect(74, 79, 3, 2);
-gpCtx.fillRect(83, 79, 3, 2);
+gpCtx.fillStyle = 'rgba(0, 245, 212, 0.25)';
+gpCtx.fillRect(79, 73, 2, 3);
+gpCtx.fillRect(79, 84, 2, 3);
+gpCtx.fillRect(73, 79, 3, 2);
+gpCtx.fillRect(84, 79, 3, 2);
 const cachedGridPattern = ctx.createPattern(gridPatternCanvas, 'repeat');
 
 // Pre-render Soft Ambient Light Glows
@@ -3677,6 +3784,9 @@ const obstacles = [
     };
     ring(8,  1150, 70, Math.PI / 8);   // inner ring
     ring(12, 1600, 80, 0);             // outer ring
+    for (let i = 0; i < obstacles.length; i++) {
+        obstacles[i].rSq = obstacles[i].r * obstacles[i].r;
+    }
 })();
 
 // Animated Main Menu Background
@@ -3852,18 +3962,83 @@ function renderMissions(){ const box=document.getElementById('mission-list'); if
 function announceFeature(title,msg,color='#38bdf8'){ const panel=document.getElementById('feature-panel'); if(!panel)return; document.getElementById('feature-title').textContent=title; document.getElementById('feature-message').textContent=msg; panel.style.borderColor=color; panel.classList.remove('hidden'); clearTimeout(announceFeature.timer); announceFeature.timer=setTimeout(()=>panel.classList.add('hidden'),3200); spawnFloatingText(player?player.x:0,player?player.y-55:0,msg,color); }
 const featureHudEls = {
   root: document.getElementById('feature-hud'),
+  lvl: document.getElementById('lvl-status'),
+  emp: document.getElementById('emp-status'),
+  empPill: document.getElementById('emp-pill'),
+  dashBtn: document.getElementById('dash-btn'),
+  dashLbl: document.getElementById('dash-btn-label'),
   streak: document.getElementById('streak-status'),
   bounty: document.getElementById('bounty-status'),
   risk: document.getElementById('risk-status'),
   boss: document.getElementById('boss-status')
 };
+const featureHudCache = {
+  hidden: true,
+  lvl: '',
+  emp: '',
+  empReady: null,
+  dashLabel: '',
+  streak: -1,
+  bounty: -1,
+  risk: '',
+  boss: ''
+};
 function updateFeatureHUD(){
   const fh = featureHudEls.root; if(!fh) return;
-  fh.classList.toggle('hidden', !gameRunning);
-  featureHudEls.streak.textContent = killStreak;
-  featureHudEls.bounty.textContent = Math.round(bountyValue).toLocaleString();
-  featureHudEls.risk.textContent = riskZone.active ? Math.max(0, Math.ceil((riskZone.endTick - frameTick) / 60)) + 's' : 'OFF';
-  featureHudEls.boss.textContent = bossActive ? 'ON' : Math.max(0, Math.ceil((nextBossTick - frameTick) / 60)) + 's';
+  const shouldHide = !gameRunning;
+  if (featureHudCache.hidden !== shouldHide) {
+    featureHudCache.hidden = shouldHide;
+    fh.classList.toggle('hidden', shouldHide);
+  }
+  if (shouldHide) return;
+
+  if (player) {
+    const lvlStr = player.matchLevel >= 10
+      ? 'LVL 10 MAX'
+      : `LVL ${player.matchLevel} · ${((player.xp / player.nextXp) * 100) | 0}%`;
+    if (lvlStr !== featureHudCache.lvl && featureHudEls.lvl) {
+      featureHudCache.lvl = lvlStr;
+      featureHudEls.lvl.textContent = lvlStr;
+    }
+
+    const cd = player.empCooldown || 0;
+    const isReady = cd <= 0;
+    const empStr = isReady ? 'EMP RDY' : `EMP ${(cd / 60).toFixed(1)}s`;
+    if (empStr !== featureHudCache.emp && featureHudEls.emp) {
+      featureHudCache.emp = empStr;
+      featureHudEls.emp.textContent = empStr;
+    }
+    if (isReady !== featureHudCache.empReady) {
+      featureHudCache.empReady = isReady;
+      if (featureHudEls.empPill) featureHudEls.empPill.style.opacity = isReady ? '1' : '0.62';
+      if (featureHudEls.dashBtn) featureHudEls.dashBtn.classList.toggle('cooldown', !isReady);
+    }
+    const dLbl = isReady ? 'EMP' : `${Math.ceil(cd / 60)}s`;
+    if (dLbl !== featureHudCache.dashLabel && featureHudEls.dashLbl) {
+      featureHudCache.dashLabel = dLbl;
+      featureHudEls.dashLbl.textContent = dLbl;
+    }
+  }
+
+  if (killStreak !== featureHudCache.streak) {
+    featureHudCache.streak = killStreak;
+    featureHudEls.streak.textContent = killStreak;
+  }
+  const roundedBounty = Math.round(bountyValue);
+  if (roundedBounty !== featureHudCache.bounty) {
+    featureHudCache.bounty = roundedBounty;
+    featureHudEls.bounty.textContent = roundedBounty.toLocaleString();
+  }
+  const riskStr = riskZone.active ? Math.max(0, Math.ceil((riskZone.endTick - frameTick) / 60)) + 's' : 'OFF';
+  if (riskStr !== featureHudCache.risk) {
+    featureHudCache.risk = riskStr;
+    featureHudEls.risk.textContent = riskStr;
+  }
+  const bossStr = bossActive ? 'ON' : Math.max(0, Math.ceil((nextBossTick - frameTick) / 60)) + 's';
+  if (bossStr !== featureHudCache.boss) {
+    featureHudCache.boss = bossStr;
+    featureHudEls.boss.textContent = bossStr;
+  }
 }
 function startRiskZone(){
   const p=getSafeSpawnPosition(false); riskZone={active:true,x:p.x,y:p.y,r:RISK_ZONE_R,damageTimer:0,endTick:frameTick+60*35};
@@ -3899,10 +4074,197 @@ function evolveShopBonus(p){
 }
 loadDailyMissions();
 
+// ===== Arena.io v2.0 Mechanics: .IO XP Energy Orbs, Match Evolution Levels & Hyper-Boost Pads =====
+const MAX_XP_ORBS = 110;
+const XP_ORB_COLORS = ['#00f5d4', '#38bdf8', '#ff2a85', '#facc15', '#a3e635'];
+
+// Pre-rendered offscreen sprite cache for XP Orbs (avoids 330+ arc/fill calls per frame)
+const xpOrbSpriteCache = new Map();
+function getXpOrbSprite(color, r) {
+    const key = color + '|' + r;
+    let entry = xpOrbSpriteCache.get(key);
+    if (entry) return entry;
+    const outerR = Math.ceil(r * 2.1);
+    const size = outerR * 2;
+    const c = document.createElement('canvas');
+    c.width = size;
+    c.height = size;
+    const octx = c.getContext('2d');
+    octx.fillStyle = color;
+    octx.globalAlpha = 0.26;
+    octx.beginPath();
+    octx.arc(outerR, outerR, r * 1.85, 0, Math.PI * 2);
+    octx.fill();
+    octx.globalAlpha = 0.96;
+    octx.beginPath();
+    octx.arc(outerR, outerR, r, 0, Math.PI * 2);
+    octx.fill();
+    octx.fillStyle = '#ffffff';
+    octx.beginPath();
+    octx.arc(outerR - r * 0.25, outerR - r * 0.25, r * 0.36, 0, Math.PI * 2);
+    octx.fill();
+    entry = { canvas: c, offset: outerR };
+    xpOrbSpriteCache.set(key, entry);
+    return entry;
+}
+
+// Pre-rendered offscreen sprite for Hyper-Boost Pad base + label
+const boostPadBaseSprite = (() => {
+    const padR = 44;
+    const half = 54;
+    const size = half * 2;
+    const c = document.createElement('canvas');
+    c.width = size;
+    c.height = size;
+    const bctx = c.getContext('2d');
+    bctx.beginPath();
+    bctx.arc(half, half, padR, 0, Math.PI * 2);
+    bctx.fillStyle = 'rgba(0, 245, 212, 0.12)';
+    bctx.fill();
+    bctx.lineWidth = 2.5;
+    bctx.strokeStyle = 'rgba(0, 245, 212, 0.52)';
+    bctx.stroke();
+    bctx.fillStyle = '#00f5d4';
+    bctx.font = '800 10px sans-serif';
+    bctx.textAlign = 'center';
+    bctx.fillText('⚡ BOOST', half, half + 4);
+    return { canvas: c, offset: half };
+})();
+
+const xpOrbs = Array.from({ length: MAX_XP_ORBS }, () => ({
+    active: false, x: 0, y: 0, vx: 0, vy: 0, r: 5.4, xp: 18, score: 15, color: '#00f5d4', phase: 0, sprite: null
+}));
+const BOOST_PADS = [
+    { x: 0, y: -520, r: 44, angle: 0, label: 'WARP N' },
+    { x: 520, y: 0, r: 44, angle: Math.PI * 0.5, label: 'WARP E' },
+    { x: 0, y: 520, r: 44, angle: Math.PI, label: 'WARP S' },
+    { x: -520, y: 0, r: 44, angle: -Math.PI * 0.5, label: 'WARP W' }
+];
+const IO_RANK_TITLES = [
+    'SCOUT.IO', 'VECTOR.IO', 'STRIKER.IO', 'PHANTOM.IO', 'VANGUARD.IO',
+    'PULSAR.IO', 'NOVA.IO', 'ECLIPSE.IO', 'OVERLORD.IO', 'APEX.IO'
+];
+function spawnXpOrb(x, y, value = 18, scatter = false) {
+    for (let i = 0; i < MAX_XP_ORBS; i++) {
+        const orb = xpOrbs[i];
+        if (!orb.active) {
+            orb.active = true;
+            orb.x = x;
+            orb.y = y;
+            const ang = Math.random() * Math.PI * 2;
+            const spd = scatter ? (1.6 + Math.random() * 2.8) : 0;
+            orb.vx = Math.cos(ang) * spd;
+            orb.vy = Math.sin(ang) * spd;
+            orb.xp = value;
+            orb.score = Math.round(value * 1.2);
+            orb.r = value >= 35 ? 8.2 : value >= 22 ? 6.8 : 5.4;
+            orb.color = value >= 35 ? '#facc15' : value >= 22 ? '#ff2a85' : XP_ORB_COLORS[i % XP_ORB_COLORS.length];
+            orb.phase = Math.random() * Math.PI * 2;
+            orb.sprite = getXpOrbSprite(orb.color, orb.r);
+            return;
+        }
+    }
+}
+function seedArenaXpOrbs(count = 55) {
+    for (let i = 0; i < count; i++) {
+        const p = getSafeSpawnPosition(false);
+        spawnXpOrb(p.x, p.y, Math.random() < 0.16 ? 26 : 16, false);
+    }
+}
+function triggerPlayerEmpDash() {
+    if (!gameRunning || isPaused || !player || player.hp <= 0) return;
+    if (player.empCooldown > 0) return;
+    player.empCooldown = 270; // 4.5 seconds at 60fps
+    player.empFlashTimer = 26;
+    player.boostPadTimer = Math.max(player.boostPadTimer || 0, 55);
+
+    // Phase dash burst along movement or aim vector
+    let dashAngle = player.angle;
+    if (joystick.active && joystick.force > 0.1) {
+        dashAngle = joystick.angle;
+    } else {
+        let kdx = 0, kdy = 0;
+        if (keys['KeyW'] || keys['ArrowUp']) kdy -= 1;
+        if (keys['KeyS'] || keys['ArrowDown']) kdy += 1;
+        if (keys['KeyA'] || keys['ArrowLeft']) kdx -= 1;
+        if (keys['KeyD'] || keys['ArrowRight']) kdx += 1;
+        if (kdx !== 0 || kdy !== 0) dashAngle = Math.atan2(kdy, kdx);
+    }
+    const startX = player.x, startY = player.y;
+    for (let step = 0; step < 6; step++) {
+        player.move(Math.cos(dashAngle), Math.sin(dashAngle), 4.6);
+        spawnParticles(
+            startX + (player.x - startX) * (step / 6),
+            startY + (player.y - startY) * (step / 6),
+            '#00f5d4',
+            2
+        );
+    }
+
+    spawnShockwave(player.x, player.y, '#00f5d4', 165);
+    spawnShockwave(player.x, player.y, '#ff2a85', 115);
+    spawnParticles(player.x, player.y, '#00f5d4', 16);
+    SoundFX.cratePickup('shield');
+    spawnFloatingText(player.x, player.y - 48, 'EMP PHASE DASH!', '#00f5d4');
+
+    // Vaporize incoming enemy projectiles within 175px
+    const empBulletR2 = 175 * 175;
+    for (let i = 0; i < MAX_BULLETS; i++) {
+        const b = bulletPool[i];
+        if (!b.active || b.owner === player) continue;
+        const dx = b.x - player.x;
+        const dy = b.y - player.y;
+        if (dx * dx + dy * dy <= empBulletR2) {
+            spawnParticles(b.x, b.y, '#00f5d4', 3);
+            b.active = false;
+        }
+    }
+
+    // Stun and damage nearby bots within 165px
+    const empBotR2 = 165 * 165;
+    for (let i = bots.length - 1; i >= 0; i--) {
+        const bot = bots[i];
+        const dx = bot.x - player.x;
+        const dy = bot.y - player.y;
+        const dSq = dx * dx + dy * dy;
+        if (dSq <= empBotR2) {
+            bot.empStunTimer = 75;
+            bot.takeDamage(38);
+            const pushAng = Math.atan2(dy, dx);
+            bot.move(Math.cos(pushAng), Math.sin(pushAng), 5.5);
+            spawnFloatingText(bot.x, bot.y - 36, 'EMP STUN!', '#ff2a85');
+            if (bot.hp <= 0) {
+                spawnParticles(bot.x, bot.y, bot.color, 14);
+                spawnShockwave(bot.x, bot.y, bot.color, 65);
+                for (let k = 0; k < 4; k++) spawnXpOrb(bot.x, bot.y, 26, true);
+                player.score += 120;
+                stats.kills++;
+                killStreak++;
+                missionAdd('kills');
+                addCredits(35);
+                window.killFeedAdd?.(player, bot);
+                SoundFX.botKill(true);
+                bots.splice(i, 1);
+            }
+        }
+    }
+
+    // Magnetize nearby XP orbs toward player
+    for (let i = 0; i < MAX_XP_ORBS; i++) {
+        const orb = xpOrbs[i];
+        if (!orb.active) continue;
+        const dx = player.x - orb.x;
+        const dy = player.y - orb.y;
+        if (dx * dx + dy * dy < 260 * 260) {
+            orb.vx = dx * 0.14;
+            orb.vy = dy * 0.14;
+        }
+    }
+}
 
 const MAX_BULLETS = 260;
 const bulletPool = Array.from({ length: MAX_BULLETS }, () => ({
-    active: false, x: 0, y: 0, vx: 0, vy: 0, radius: 4.5, owner: null, damage: 0, color: '#38bdf8'
+    active: false, x: 0, y: 0, vx: 0, vy: 0, radius: 4.5, owner: null, damage: 0, color: '#00f5d4', bounces: 0
 }));
 
 const MAX_PARTICLES = 150;
@@ -4044,8 +4406,14 @@ function resumeMatch() {
 }
 
 document.addEventListener('visibilitychange', () => {
-    if (document.hidden && gameRunning && !isPaused) {
-        pauseMatch();
+    if (document.hidden) {
+        if (gameRunning && !isPaused) {
+            pauseMatch();
+        } else if (!gameRunning) {
+            cancelAnimationFrame(menuRaf);
+        }
+    } else if (!gameRunning) {
+        startMenuLoop();
     }
 });
 window.addEventListener('blur', () => {
@@ -4073,9 +4441,42 @@ window.addEventListener('keydown', e => {
         toggleFullscreen();
         return;
     }
+    if ((e.code === 'KeyE' || e.code === 'KeyQ') && gameRunning && !isPaused) {
+        e.preventDefault();
+        triggerPlayerEmpDash();
+        return;
+    }
     keys[e.code] = true;
 });
 window.addEventListener('keyup', e => { keys[e.code] = false; });
+window.addEventListener('contextmenu', e => {
+    if (gameRunning && !isPaused) {
+        e.preventDefault();
+        triggerPlayerEmpDash();
+    }
+});
+const dashBtnEl = document.getElementById('dash-btn');
+if (dashBtnEl) {
+    dashBtnEl.addEventListener('touchstart', e => {
+        e.preventDefault();
+        e.stopPropagation();
+        SoundFX.init();
+        triggerPlayerEmpDash();
+    }, { passive: false });
+    dashBtnEl.addEventListener('click', e => {
+        e.stopPropagation();
+        SoundFX.init();
+        triggerPlayerEmpDash();
+    });
+}
+const empPillEl = document.getElementById('emp-pill');
+if (empPillEl) {
+    empPillEl.addEventListener('click', e => {
+        e.stopPropagation();
+        SoundFX.init();
+        triggerPlayerEmpDash();
+    });
+}
 
 pauseBtn.addEventListener('touchstart', e => {
     e.preventDefault();
@@ -4230,6 +4631,10 @@ function hasLineOfSight(x1, y1, x2, y2) {
     const dy = y2 - y1;
     const lenSq = dx * dx + dy * dy;
     if (lenSq === 0) return true;
+    const minX = x1 < x2 ? x1 : x2;
+    const maxX = x1 > x2 ? x1 : x2;
+    const minY = y1 < y2 ? y1 : y2;
+    const maxY = y1 > y2 ? y1 : y2;
     const invLen = 1 / Math.sqrt(lenSq);
     const ux = dx * invLen;
     const uy = dy * invLen;
@@ -4237,12 +4642,15 @@ function hasLineOfSight(x1, y1, x2, y2) {
 
     for (let i = 0; i < obstacles.length; i++) {
         const obs = obstacles[i];
+        const r = obs.r;
+        // Fast AABB rejection before vector projection
+        if (obs.x + r < minX || obs.x - r > maxX || obs.y + r < minY || obs.y - r > maxY) continue;
         const px = obs.x - x1;
         const py = obs.y - y1;
         const proj = px * ux + py * uy;
         if (proj > 0 && proj < len) {
             const perp = px * uy - py * ux;
-            if (perp * perp < obs.r * obs.r) return false;
+            if (perp * perp < (obs.rSq || r * r)) return false;
         }
     }
     return true;
@@ -4263,9 +4671,13 @@ function spawnBullet(x, y, angle, owner) {
             if (owner.isPlayer && owner.shopDamageBoostLevel > 0) {
                 b.damage = Math.round(b.damage * (1 + 0.15 * owner.shopDamageBoostLevel));
             }
+            if (owner.isPlayer && owner.matchLevel > 1) {
+                b.damage = Math.round(b.damage * (1 + 0.06 * (owner.matchLevel - 1)));
+            }
+            b.bounces = (owner.isPlayer && (owner.matchLevel >= 2 || owner.rapidFireTimer > 0 || owner.tripleShotTimer > 0)) ? 1 : 0;
             b.color = owner.tripleShotTimer > 0 ? '#c084fc'
                     : owner.rapidFireTimer > 0 ? '#f59e0b'
-                    : owner.isPlayer ? (settings.color || '#38bdf8') : '#fbbf24';
+                    : owner.isPlayer ? (settings.color || '#00f5d4') : '#fbbf24';
             return;
         }
     }
@@ -4353,17 +4765,56 @@ class Fighter {
         this.maxShield = 50;
         this.rapidFireTimer = 0;
         this.tripleShotTimer = 0;
+
+        // Arena.io v2.0 progression & tactical states
+        this.matchLevel = 1;
+        this.xp = 0;
+        this.nextXp = 100;
+        this.empCooldown = 0;
+        this.empFlashTimer = 0;
+        this.empStunTimer = 0;
+        this.boostPadTimer = 0;
+        this.boostPadCooldown = 0;
+    }
+
+    gainXp(amount) {
+        if (!this.isPlayer) {
+            this.score += amount;
+            return;
+        }
+        this.xp += amount;
+        while (this.matchLevel < 10 && this.xp >= this.nextXp) {
+            this.xp -= this.nextXp;
+            this.matchLevel++;
+            this.nextXp = Math.round(100 * Math.pow(1.28, this.matchLevel - 1));
+            this.maxHp += 12;
+            this.hp = Math.min(this.maxHp, this.hp + 25);
+            this.stamina = this.maxStamina;
+            const rankTitle = IO_RANK_TITLES[Math.min(IO_RANK_TITLES.length - 1, this.matchLevel - 1)];
+            spawnShockwave(this.x, this.y, '#00f5d4', 92);
+            spawnParticles(this.x, this.y, '#00f5d4', 14);
+            SoundFX.cratePickup('overdrive');
+            announceFeature(`LEVEL UP • LVL ${this.matchLevel} ${rankTitle}`, '+12 MAX HP • +6% DMG • RICOCHET BOLTS ACTIVE', '#00f5d4');
+        }
     }
 
     updateBuffs() {
         if (this.rapidFireTimer > 0) this.rapidFireTimer--;
         if (this.tripleShotTimer > 0) this.tripleShotTimer--;
+        if (this.empCooldown > 0) this.empCooldown--;
+        if (this.empFlashTimer > 0) this.empFlashTimer--;
+        if (this.empStunTimer > 0) this.empStunTimer--;
+        if (this.boostPadTimer > 0) this.boostPadTimer--;
+        if (this.boostPadCooldown > 0) this.boostPadCooldown--;
     }
 
     applyCrate(crate) {
         const cfg = CRATE_TYPES[crate.type];
         this.score += cfg.score;
-        if (this.isPlayer) addCredits(5);
+        if (this.isPlayer) {
+            addCredits(5);
+            this.gainXp(25);
+        }
 
         if (crate.type === 'medkit') {
             this.hp = Math.min(this.maxHp, this.hp + 40);
@@ -4381,7 +4832,7 @@ class Fighter {
             this.shield = this.maxShield;
             this.rapidFireTimer = Math.max(this.rapidFireTimer, 600);
             this.tripleShotTimer = Math.max(this.tripleShotTimer, 600);
-            if (this.isPlayer) { missionAdd('rare'); addCredits(100); }
+            if (this.isPlayer) { missionAdd('rare'); addCredits(100); this.gainXp(65); }
         }
 
         spawnParticles(crate.x, crate.y, cfg.color, 8);
@@ -4393,6 +4844,7 @@ class Fighter {
     }
 
     takeDamage(amount) {
+        if (this.isPlayer && this.empFlashTimer > 12) return; // Phase dash brief invulnerability
         const hadShield = this.shield > 0;
         if (hadShield) {
             const absorbed = Math.min(this.shield, amount);
@@ -4421,7 +4873,7 @@ class Fighter {
                 spawnParticles(
                     this.x - Math.cos(this.angle) * 14,
                     this.y - Math.sin(this.angle) * 14,
-                    '#38bdf8',
+                    '#00f5d4',
                     1
                 );
             }
@@ -4443,7 +4895,9 @@ class Fighter {
 
     move(dx, dy, analogScale = 1) {
         const sprintMultiplier = this.isSprinting ? 1.65 : 1.0;
-        const currentSpeed = this.speed * sprintMultiplier * analogScale;
+        const boostMultiplier = this.boostPadTimer > 0 ? 1.45 : 1.0;
+        const stunMultiplier = this.empStunTimer > 0 ? 0.32 : 1.0;
+        const currentSpeed = this.speed * sprintMultiplier * boostMultiplier * stunMultiplier * analogScale;
         const lenSq = dx * dx + dy * dy;
         if (lenSq > 0) {
             const invLen = currentSpeed / Math.sqrt(lenSq);
@@ -4475,13 +4929,14 @@ class Fighter {
     }
 
     shoot() {
+        if (this.empStunTimer > 0) return;
         if (this.cooldown <= 0) {
             const gunTipX = this.x + Math.cos(this.angle) * 28;
             const gunTipY = this.y + Math.sin(this.angle) * 28;
 
             const flashColor = this.tripleShotTimer > 0 ? '#c084fc'
                              : this.rapidFireTimer > 0 ? '#f59e0b'
-                             : this.isPlayer ? (settings.color || '#38bdf8') : '#fbbf24';
+                             : this.isPlayer ? (settings.color || '#00f5d4') : '#fbbf24';
             spawnMuzzleFlash(gunTipX, gunTipY, this.angle, flashColor);
 
             if (this.tripleShotTimer > 0) {
@@ -4516,18 +4971,36 @@ class Fighter {
         ctx.save();
         ctx.translate(this.x, this.y);
 
+        if (this.empFlashTimer > 0) {
+            ctx.beginPath();
+            ctx.arc(0, 0, 29, 0, Math.PI * 2);
+            ctx.fillStyle = 'rgba(0, 245, 212, 0.22)';
+            ctx.fill();
+            ctx.strokeStyle = '#00f5d4';
+            ctx.lineWidth = 2.5;
+            ctx.stroke();
+        } else if (this.empStunTimer > 0) {
+            ctx.beginPath();
+            ctx.arc(0, 0, 26, 0, Math.PI * 2);
+            ctx.strokeStyle = '#ff2a85';
+            ctx.lineWidth = 2;
+            ctx.setLineDash([5, 4]);
+            ctx.stroke();
+            ctx.setLineDash([]);
+        }
+
         if (this.shield > 0) {
             ctx.beginPath();
             ctx.arc(0, 0, 26, 0, Math.PI * 2);
-            ctx.fillStyle = 'rgba(56, 189, 248, 0.12)';
+            ctx.fillStyle = 'rgba(0, 245, 212, 0.12)';
             ctx.fill();
-            ctx.strokeStyle = '#38bdf8';
+            ctx.strokeStyle = '#00f5d4';
             ctx.lineWidth = 2;
             ctx.stroke();
-        } else if (this.isSprinting) {
+        } else if (this.isSprinting || this.boostPadTimer > 0) {
             ctx.beginPath();
             ctx.arc(0, 0, 23, 0, Math.PI * 2);
-            ctx.strokeStyle = 'rgba(56, 189, 248, 0.55)';
+            ctx.strokeStyle = this.boostPadTimer > 0 ? 'rgba(250, 204, 21, 0.72)' : 'rgba(0, 245, 212, 0.55)';
             ctx.lineWidth = 2;
             ctx.stroke();
         }
@@ -4536,13 +5009,14 @@ class Fighter {
         ctx.textAlign = 'center';
         const isKing = this === currentKing;
         if (this.isBoss) { ctx.strokeStyle='#fb7185'; ctx.lineWidth=3; ctx.beginPath(); ctx.arc(0,0,32+Math.sin(frameTick*.12)*2,0,Math.PI*2); ctx.stroke(); }
-        ctx.fillStyle = this.isBoss ? '#fb7185' : isKing ? '#fbbf24' : this.isPlayer ? '#38bdf8' : '#e2e8f0';
-        ctx.fillText(this.name, 0, -35);
+        ctx.fillStyle = this.isBoss ? '#fb7185' : isKing ? '#fbbf24' : this.isPlayer ? '#00f5d4' : '#e2e8f0';
+        const displayTag = this.isPlayer ? `${this.name} [L${this.matchLevel}]` : this.name;
+        ctx.fillText(displayTag, 0, -35);
         if (isKing) drawCrown(0, -52 + Math.sin(frameTick * 0.1) * 1.5);
 
         ctx.fillStyle = '#0f172a';
         ctx.fillRect(-18, -28, 36, 5);
-        ctx.fillStyle = this.isPlayer ? '#4ade80' : '#f87171';
+        ctx.fillStyle = this.isPlayer ? '#00f5d4' : '#f87171';
         ctx.fillRect(-18, -28, 36 * Math.max(0, this.hp / this.maxHp), 5);
 
         if (this.shield > 0) {
@@ -4860,6 +5334,7 @@ function startMatch() {
     for (let i = 0; i < MAX_RINGS; i++) ringPool[i].active = false;
     for (let i = 0; i < MAX_FLASHES; i++) flashPool[i].active = false;
     for (let i = 0; i < MAX_TEXTS; i++) textPool[i].active = false;
+    for (let i = 0; i < MAX_XP_ORBS; i++) xpOrbs[i].active = false;
     activeParticleCount = 0;
 
     resetHudFX();
@@ -4880,7 +5355,8 @@ function startMatch() {
     loadDailyMissions();
 
     const startPos = getSafeSpawnPosition(false);
-    player = new Fighter(startPos.x, startPos.y, settings.name, settings.color || '#38bdf8', true);
+    player = new Fighter(startPos.x, startPos.y, settings.name, settings.color || '#00f5d4', true);
+    seedArenaXpOrbs(60);
 
     const targetPop = QUALITY_CONFIG[settings.quality].botPop;
     for (let i = 0; i < targetPop; i++) {
@@ -5027,13 +5503,35 @@ function syncHUD(forceLeaderboard = false) {
     }
 
     if (forceLeaderboard || frameTick % 30 === 0) {
-        const allFighters = [player, ...bots].sort((a, b) => b.score - a.score).slice(0, 5);
-        lbListEl.innerHTML = allFighters.map((f, idx) => `
-            <div class="lb-row ${f.isPlayer ? 'me' : ''} ${idx === 0 ? 'king' : ''}">
-                <span>#${idx + 1} ${escapeHtml(f.name)}</span>
-                <span>${f.score.toLocaleString()}</span>
-            </div>
-        `).join('');
+        // Zero-allocation top-5 leaderboard selection
+        const top5 = [];
+        const insertTop5 = f => {
+            if (!f) return;
+            const sc = f.score;
+            if (top5.length === 5 && sc <= top5[4].score) return;
+            let pos = top5.length;
+            while (pos > 0 && top5[pos - 1].score < sc) pos--;
+            if (pos < 5) {
+                top5.splice(pos, 0, f);
+                if (top5.length > 5) top5.pop();
+            }
+        };
+        insertTop5(player);
+        for (let i = 0; i < bots.length; i++) insertTop5(bots[i]);
+
+        let sig = '';
+        for (let i = 0; i < top5.length; i++) {
+            sig += top5[i].name + ':' + top5[i].score + '|';
+        }
+        if (forceLeaderboard || sig !== hudCache.lbSig) {
+            hudCache.lbSig = sig;
+            lbListEl.innerHTML = top5.map((f, idx) => `
+                <div class="lb-row ${f.isPlayer ? 'me' : ''} ${idx === 0 ? 'king' : ''}">
+                    <span>#${idx + 1} ${escapeHtml(f.name)}</span>
+                    <span>${f.score.toLocaleString()}</span>
+                </div>
+            `).join('');
+        }
     }
 }
 
@@ -5146,6 +5644,33 @@ function drawWorld(camX, camY) {
         if (Math.abs(obs.x - camX) > cullX || Math.abs(obs.y - camY) > cullY) continue;
         const spr = getObstacleSprite(obs.r);
         ctx.drawImage(spr.canvas, obs.x - spr.offset, obs.y - spr.offset);
+    }
+
+    // Arena.io Hyper-Boost Pads (fast offscreen sprite blit + lightweight rotating arc)
+    for (let i = 0; i < BOOST_PADS.length; i++) {
+        const pad = BOOST_PADS[i];
+        if (Math.abs(pad.x - camX) > cullX || Math.abs(pad.y - camY) > cullY) continue;
+        ctx.drawImage(boostPadBaseSprite.canvas, pad.x - boostPadBaseSprite.offset, pad.y - boostPadBaseSprite.offset);
+        if (qCfg.highDetail) {
+            ctx.save();
+            ctx.translate(pad.x, pad.y);
+            ctx.rotate(frameTick * 0.035 + i);
+            ctx.beginPath();
+            ctx.arc(0, 0, pad.r * 0.68, 0, Math.PI * 1.35);
+            ctx.strokeStyle = '#ff2a85';
+            ctx.lineWidth = 2.5;
+            ctx.stroke();
+            ctx.restore();
+        }
+    }
+
+    // Arena.io .IO XP Energy Orbs (pre-rendered offscreen sprite blitting)
+    for (let i = 0; i < MAX_XP_ORBS; i++) {
+        const orb = xpOrbs[i];
+        if (!orb.active) continue;
+        if (Math.abs(orb.x - camX) > cullX || Math.abs(orb.y - camY) > cullY) continue;
+        const spr = orb.sprite || (orb.sprite = getXpOrbSprite(orb.color, orb.r));
+        ctx.drawImage(spr.canvas, orb.x - spr.offset, orb.y - spr.offset);
     }
 
     for (let i = 0; i < crates.length; i++) {
@@ -5327,6 +5852,40 @@ function getSprintBox() {
     }
     return _sprintBox;
 }
+// Pre-rendered static minimap base (circle + 33 obstacle dots cached once per radius)
+const minimapBgCache = new Map();
+function getMinimapBaseSprite(mapRadius) {
+    let entry = minimapBgCache.get(mapRadius);
+    if (entry) return entry;
+    const pad = 4;
+    const half = mapRadius + pad;
+    const size = half * 2;
+    const c = document.createElement('canvas');
+    c.width = size;
+    c.height = size;
+    const mctx = c.getContext('2d');
+    const scale = mapRadius / ARENA_RADIUS;
+
+    mctx.beginPath();
+    mctx.arc(half, half, mapRadius, 0, Math.PI * 2);
+    mctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
+    mctx.fill();
+    mctx.lineWidth = 2;
+    mctx.strokeStyle = '#475569';
+    mctx.stroke();
+
+    mctx.fillStyle = '#475569';
+    for (let i = 0; i < obstacles.length; i++) {
+        const obs = obstacles[i];
+        mctx.beginPath();
+        mctx.arc(half + obs.x * scale, half + obs.y * scale, Math.max(2, obs.r * scale), 0, Math.PI * 2);
+        mctx.fill();
+    }
+    entry = { canvas: c, offset: half };
+    minimapBgCache.set(mapRadius, entry);
+    return entry;
+}
+
 function drawMinimap() {
     const isPortraitMobile = (viewW <= 500) || (viewH > viewW && viewW <= 900);
     const isLandscapeMobile = (viewW > viewH && viewH <= 560);
@@ -5345,21 +5904,8 @@ function drawMinimap() {
     }
     const scale = mapRadius / ARENA_RADIUS;
 
-    ctx.beginPath();
-    ctx.arc(cx, cy, mapRadius, 0, Math.PI * 2);
-    ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
-    ctx.fill();
-    ctx.lineWidth = 2;
-    ctx.strokeStyle = '#475569';
-    ctx.stroke();
-
-    ctx.fillStyle = '#475569';
-    for (let i = 0; i < obstacles.length; i++) {
-        const obs = obstacles[i];
-        ctx.beginPath();
-        ctx.arc(cx + obs.x * scale, cy + obs.y * scale, Math.max(2, obs.r * scale), 0, Math.PI * 2);
-        ctx.fill();
-    }
+    const baseSpr = getMinimapBaseSprite(mapRadius);
+    ctx.drawImage(baseSpr.canvas, cx - baseSpr.offset, cy - baseSpr.offset);
 
     ctx.fillStyle = '#22c55e';
     for (let i = 0; i < crates.length; i++) {
@@ -5373,7 +5919,7 @@ function drawMinimap() {
         ctx.fillRect(cx + bot.x * scale - 2, cy + bot.y * scale - 2, 4, 4);
     }
 
-    ctx.fillStyle = '#38bdf8';
+    ctx.fillStyle = '#00f5d4';
     ctx.fillRect(cx + player.x * scale - 3, cy + player.y * scale - 3, 6, 6);
 }
 
@@ -5470,6 +6016,78 @@ function gameLoop(now) {
         bots[i].update();
     }
 
+    // Arena.io Hyper-Boost Pads & .IO XP Orb Collection
+    for (let p = 0; p < BOOST_PADS.length; p++) {
+        const pad = BOOST_PADS[p];
+        const hitR = player.radius + pad.r;
+        const pdx = player.x - pad.x;
+        const pdy = player.y - pad.y;
+        if (pdx * pdx + pdy * pdy < hitR * hitR && player.boostPadCooldown <= 0) {
+            player.boostPadTimer = 140; // 2.3s overdrive speed
+            player.boostPadCooldown = 90;
+            player.stamina = Math.min(player.maxStamina, player.stamina + 35);
+            player.exhausted = false;
+            spawnShockwave(pad.x, pad.y, '#00f5d4', 76);
+            spawnParticles(pad.x, pad.y, '#00f5d4', 10);
+            SoundFX.sprintStart();
+            spawnFloatingText(player.x, player.y - 42, 'HYPER-BOOST +45% SPD!', '#00f5d4');
+        }
+        for (let j = 0; j < bots.length; j++) {
+            const b = bots[j];
+            if (b.boostPadCooldown > 0) continue;
+            const bdx = b.x - pad.x;
+            const bdy = b.y - pad.y;
+            if (bdx * bdx + bdy * bdy < hitR * hitR) {
+                b.boostPadTimer = 120;
+                b.boostPadCooldown = 110;
+            }
+        }
+    }
+
+    // Respawn ambient XP orbs periodically
+    if (frameTick % 45 === 0) {
+        const pos = getSafeSpawnPosition(false);
+        spawnXpOrb(pos.x, pos.y, Math.random() < 0.18 ? 26 : 16, false);
+    }
+
+    for (let i = 0; i < MAX_XP_ORBS; i++) {
+        const orb = xpOrbs[i];
+        if (!orb.active) continue;
+        orb.x += orb.vx;
+        orb.y += orb.vy;
+        orb.vx *= 0.92;
+        orb.vy *= 0.92;
+
+        const pdx = player.x - orb.x;
+        const pdy = player.y - orb.y;
+        const pDistSq = pdx * pdx + pdy * pdy;
+        const magRange = 118 + (player.shopCreditBoostLevel || 0) * 18;
+        if (pDistSq < magRange * magRange && pDistSq > 1) {
+            const inv = 1 / Math.sqrt(pDistSq);
+            orb.x += pdx * inv * 5.2;
+            orb.y += pdy * inv * 5.2;
+        }
+        const collectR = player.radius + orb.r + 6;
+        if (pDistSq < collectR * collectR) {
+            orb.active = false;
+            player.score += orb.score;
+            player.gainXp(orb.xp);
+            spawnParticles(orb.x, orb.y, orb.color, 3);
+            continue;
+        }
+        for (let j = 0; j < bots.length; j++) {
+            const bot = bots[j];
+            const bdx = bot.x - orb.x;
+            const bdy = bot.y - orb.y;
+            const bColR = bot.radius + orb.r + 3;
+            if (bdx * bdx + bdy * bdy < bColR * bColR) {
+                orb.active = false;
+                bot.score += orb.score;
+                break;
+            }
+        }
+    }
+
     // Collect Tactical Supply Crates
     for (let i = crates.length - 1; i >= 0; i--) {
         const cr = crates[i];
@@ -5493,7 +6111,7 @@ function gameLoop(now) {
         }
     }
 
-    // Update Pooled Bullets
+    // Update Pooled Bullets (with Arena.io Ricochet Plasma Physics)
     for (let i = 0; i < MAX_BULLETS; i++) {
         const b = bulletPool[i];
         if (!b.active) continue;
@@ -5501,15 +6119,31 @@ function gameLoop(now) {
         b.x += b.vx;
         b.y += b.vy;
 
-        if (b.x * b.x + b.y * b.y >= (ARENA_RADIUS - b.radius) * (ARENA_RADIUS - b.radius)) {
-            spawnParticles(b.x, b.y, '#ef4444', 4);
-            if (b.owner.isPlayer) {
-                const pdx = b.x - player.x;
-                const pdy = b.y - player.y;
-                SoundFX.wallRicochet(pdx * pdx + pdy * pdy);
+        const wallLim = ARENA_RADIUS - b.radius;
+        if (b.x * b.x + b.y * b.y >= wallLim * wallLim) {
+            if (b.bounces > 0) {
+                b.bounces--;
+                const len = Math.hypot(b.x, b.y) || 1;
+                const nx = b.x / len;
+                const ny = b.y / len;
+                const dot = b.vx * nx + b.vy * ny;
+                b.vx -= 2 * dot * nx;
+                b.vy -= 2 * dot * ny;
+                b.x = nx * (wallLim - 2);
+                b.y = ny * (wallLim - 2);
+                b.damage = Math.round(b.damage * 1.15);
+                b.color = '#00f5d4';
+                spawnParticles(b.x, b.y, '#00f5d4', 4);
+            } else {
+                spawnParticles(b.x, b.y, '#ef4444', 4);
+                if (b.owner.isPlayer) {
+                    const pdx = b.x - player.x;
+                    const pdy = b.y - player.y;
+                    SoundFX.wallRicochet(pdx * pdx + pdy * pdy);
+                }
+                b.active = false;
+                continue;
             }
-            b.active = false;
-            continue;
         }
 
         let hitObs = false;
@@ -5518,16 +6152,38 @@ function gameLoop(now) {
             const dx = b.x - obs.x;
             const dy = b.y - obs.y;
             const rSum = obs.r + b.radius;
-            if (dx * dx + dy * dy <= rSum * rSum) {
-                spawnParticles(b.x, b.y, '#94a3b8', 4);
-                if (b.owner.isPlayer) {
-                    const pdx = b.x - player.x;
-                    const pdy = b.y - player.y;
-                    SoundFX.wallRicochet(pdx * pdx + pdy * pdy);
+            const dSq = dx * dx + dy * dy;
+            if (dSq <= rSum * rSum) {
+                if (b.bounces > 0 && dSq > 0) {
+                    b.bounces--;
+                    const d = Math.sqrt(dSq);
+                    const nx = dx / d;
+                    const ny = dy / d;
+                    const dot = b.vx * nx + b.vy * ny;
+                    b.vx -= 2 * dot * nx;
+                    b.vy -= 2 * dot * ny;
+                    b.x = obs.x + nx * (rSum + 2);
+                    b.y = obs.y + ny * (rSum + 2);
+                    b.damage = Math.round(b.damage * 1.15);
+                    b.color = '#00f5d4';
+                    spawnParticles(b.x, b.y, '#00f5d4', 5);
+                    if (b.owner.isPlayer) {
+                        const pdx = b.x - player.x;
+                        const pdy = b.y - player.y;
+                        SoundFX.wallRicochet(pdx * pdx + pdy * pdy);
+                    }
+                    break;
+                } else {
+                    spawnParticles(b.x, b.y, '#94a3b8', 4);
+                    if (b.owner.isPlayer) {
+                        const pdx = b.x - player.x;
+                        const pdy = b.y - player.y;
+                        SoundFX.wallRicochet(pdx * pdx + pdy * pdy);
+                    }
+                    b.active = false;
+                    hitObs = true;
+                    break;
                 }
-                b.active = false;
-                hitObs = true;
-                break;
             }
         }
         if (hitObs) continue;
@@ -5570,8 +6226,13 @@ function gameLoop(now) {
                     spawnParticles(target.x, target.y, target.color, 14);
                     spawnShockwave(target.x, target.y, target.color, 65);
                     spawnCrate(target.x, target.y);
+                    const orbDropCount = target.isBoss ? 10 : target === currentKing ? 6 : 3;
+                    for (let k = 0; k < orbDropCount; k++) {
+                        spawnXpOrb(target.x, target.y, target.isBoss ? 40 : 26, true);
+                    }
                     b.owner.score += 100;
                     if (b.owner.isPlayer) {
+                        player.gainXp(target.isBoss ? 120 : target === currentKing ? 75 : 35);
                         stats.kills++;
                         killStreak++;
                         missionAdd('kills');
@@ -5854,6 +6515,16 @@ function returnToMainMenu() {
 
 document.getElementById('pause-menu-btn').addEventListener('click', returnToMainMenu);
 document.getElementById('menu-btn').addEventListener('click', returnToMainMenu);
+
+function returnToArcadeHub() {
+    BackgroundMusic.stop();
+    SoundFX.uiClick();
+    window.location.href = '../index.html';
+}
+const lobbyHubBtn = document.getElementById('lobby-hub-btn');
+if (lobbyHubBtn) lobbyHubBtn.addEventListener('click', returnToArcadeHub);
+const returnHubBtn = document.getElementById('return-hub-btn');
+if (returnHubBtn) returnHubBtn.addEventListener('click', returnToArcadeHub);
 
 
 function unlockLobbyAudio() {
@@ -6200,9 +6871,10 @@ syncFullscreenUI();
     if (!mainMenu) return;
 
     const themes = [
-        { id: 'cyan', label: 'CYAN', accent: '#38bdf8', rgb: '56, 189, 248', secondary: '#818cf8', glow: 'rgba(56, 189, 248, .28)' },
-        { id: 'violet', label: 'VIOLET', accent: '#a78bfa', rgb: '167, 139, 250', secondary: '#f472b6', glow: 'rgba(167, 139, 250, .30)' },
-        { id: 'ember', label: 'EMBER', accent: '#fb923c', rgb: '251, 146, 60', secondary: '#fb7185', glow: 'rgba(251, 146, 60, .28)' }
+        { id: 'neonio', label: 'NEON IO', accent: '#00f5d4', rgb: '0, 245, 212', secondary: '#ff2a85', glow: 'rgba(0, 245, 212, .32)' },
+        { id: 'solar', label: 'SOLAR GOLD', accent: '#ffbe0b', rgb: '255, 190, 11', secondary: '#fb5607', glow: 'rgba(255, 190, 11, .30)' },
+        { id: 'cyan', label: 'CYBER CYAN', accent: '#38bdf8', rgb: '56, 189, 248', secondary: '#818cf8', glow: 'rgba(56, 189, 248, .28)' },
+        { id: 'venom', label: 'VENOM LIME', accent: '#a3e635', rgb: '163, 230, 53', secondary: '#10b981', glow: 'rgba(163, 230, 53, .30)' }
     ];
     let themeIndex = 0;
     try {
@@ -6217,7 +6889,7 @@ syncFullscreenUI();
     themeButton.className = 'theme-cycle-btn';
     themeButton.setAttribute('aria-label', 'Change interface theme');
     themeButton.title = 'Cycle interface theme';
-    themeButton.innerHTML = '<span class="theme-swatch" aria-hidden="true"></span><span class="theme-label">THEME · CYAN</span>';
+    themeButton.innerHTML = '<span class="theme-swatch" aria-hidden="true"></span><span class="theme-label">THEME · NEON IO</span>';
     mainMenu.appendChild(themeButton);
 
     function applyTheme(index, persist) {
@@ -6246,8 +6918,8 @@ syncFullscreenUI();
     if (titleColumn && subtitle && !titleColumn.querySelector('.menu-statusline')) {
         const status = document.createElement('div');
         status.className = 'menu-statusline';
-        status.setAttribute('aria-label', 'Arena systems ready');
-        status.innerHTML = '<span class="status-dot" aria-hidden="true"></span><span>ARENA SYSTEMS READY</span><span class="status-sep">◆</span><span>AUTO-TARGET ONLINE</span>';
+        status.setAttribute('aria-label', 'Arena.io systems ready');
+        status.innerHTML = '<span class="status-dot" aria-hidden="true"></span><span>ARENA.IO v2.0 ONLINE</span><span class="status-sep">◆</span><span>EMP DASH &amp; XP ORBS ACTIVE</span>';
         subtitle.insertAdjacentElement('afterend', status);
     }
 

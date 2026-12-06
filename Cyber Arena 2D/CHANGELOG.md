@@ -1,6 +1,18 @@
-# ⚡ Cyber Arena — Patch v1.0.0 (Neon Combat Release)
+# ⚡ Arena.io — Patch v2.0.0 (Neon-Vector .IO Evolution Update)
 
-Welcome to **Cyber Arena** by Volcan Studio—an ultra-optimized 2D circular bot battle royale built for smooth 60 FPS action on both desktop and mobile!
+**Cyber Arena 2D** is now **Arena.io**! Version 2.0.0 introduces a complete **Neon-Vector .IO Synth-Grid** visual overhaul alongside new `.IO` progression and active tactical combat mechanics:
+
+* **`.IO` XP Energy Orbs & Match Leveling (`LVL 1` → `LVL 10`):** Collect ambient XP orbs across the arena and high-value orb bursts from eliminated bots, Kings, and Boss Wardens. Each level-up grants **+12 Max HP**, **+25 HP Instant Heal**, **+6% Weapon Damage**, and evolves your callsign rank title (`SCOUT.IO` to `APEX.IO`).
+* **Active Tactical Skill — `EMP Phase Dash` (`E` / `Q` / `Right-Click` / Touch `EMP` Button):** Phase-warp forward with brief invulnerability on a 4.5s cooldown, emitting a dual-ring EMP blast that deals **38 damage**, **stuns nearby bots**, **vaporizes enemy projectiles** within 175px, and magnetizes nearby XP orbs.
+* **Arena Hyper-Boost Pads:** Four glowing warp rings (`N / E / S / W`) grant **+45% Overdrive Speed** for 2.3 seconds and restore **+35 Stamina**.
+* **Ricochet Plasma Bolts:** At Match Level 2+ (or while Rapid Fire / Triple Shot is active), player plasma bolts ricochet off arena walls and circular pillars with a **+15% bank-shot damage bonus**.
+* **Neon-Vector .IO Synth-Grid Theme:** Upgraded arena floor grid with cyan/magenta vector nodes and 4 switchable UI palettes (**NEON IO**, **SOLAR GOLD**, **CYBER CYAN**, **VENOM LIME**).
+
+---
+
+# ⚡ Arena.io (formerly Cyber Arena) — Patch v1.0.0 (Neon Combat Release)
+
+Welcome to **Arena.io** by Volcan Studio—an ultra-optimized 2D circular bot battle royale built for smooth 60 FPS action on both desktop and mobile!
 
 ---
 

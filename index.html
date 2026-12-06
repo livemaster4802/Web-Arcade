@@ -4,15 +4,34 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Web Arcade | Volcan Studio HTML5 Games</title>
+  <meta name="description" content="Volcan Studio HTML5 browser arcade featuring Car Repair Tycoon and Arena.io." />
+  <meta property="og:title" content="Web Arcade | Volcan Studio HTML5 Games" />
+  <meta property="og:description" content="Volcan Studio HTML5 browser arcade featuring Car Repair Tycoon and Arena.io." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;600;700&family=JetBrains+Mono:wght@600;700&family=Orbitron:wght@700;800;900&family=Press+Start+2P&display=swap" rel="stylesheet" />
   <style>
     :root {
-      --bg-dark: #050a14;
-      --bg-panel: rgba(11, 22, 42, 0.85);
-      --border-glow: rgba(56, 189, 248, 0.35);
-      --accent-cyan: #38bdf8;
-      --accent-violet: #a855f7;
-      --text-main: #f1f5f9;
-      --text-muted: #94a3b8;
+      --bg-void: #08040f;
+      --bg-cabinet: #110920;
+      --bg-panel: #170d2b;
+      --bg-panel-active: #1f1138;
+      --bg-well: #0c0617;
+      --gold: #ffbe0b;
+      --gold-light: #ffe066;
+      --magenta: #ff2a85;
+      --cyan: #00f5d4;
+      --amber: #ff7b00;
+      --cream: #fff8eb;
+      --text-secondary: #d7c9eb;
+      --text-muted: #9c88b8;
+      --border-brass: rgba(255, 190, 11, 0.38);
+      --border-neon: rgba(255, 42, 133, 0.45);
+      --border-cyan: rgba(0, 245, 212, 0.42);
+      --font-pixel: 'Press Start 2P', monospace;
+      --font-arcade: 'Orbitron', sans-serif;
+      --font-body: 'Chakra Petch', system-ui, -apple-system, sans-serif;
+      --font-mono: 'JetBrains Mono', monospace;
     }
 
     * {
@@ -21,287 +40,1179 @@
       padding: 0;
     }
 
-    body {
+    html, body {
       min-height: 100vh;
-      font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
-      background:
-        radial-gradient(circle at 20% 20%, rgba(56, 189, 248, 0.14), transparent 45%),
-        radial-gradient(circle at 80% 80%, rgba(168, 85, 247, 0.14), transparent 45%),
-        linear-gradient(180deg, #030711 0%, #091326 100%);
-      color: var(--text-main);
+      font-family: var(--font-body);
+      background-color: var(--bg-void);
+      background-image:
+        radial-gradient(circle at 20% 10%, rgba(255, 42, 133, 0.16), transparent 42%),
+        radial-gradient(circle at 82% 85%, rgba(0, 245, 212, 0.13), transparent 45%),
+        radial-gradient(circle at 50% 50%, rgba(255, 190, 11, 0.06), transparent 60%),
+        linear-gradient(180deg, #08040f 0%, #120824 60%, #090412 100%);
+      color: var(--cream);
       display: flex;
       flex-direction: column;
-      align-items: center;
-      justify-content: space-between;
-      padding: 2.5rem 1.25rem;
+      position: relative;
+      overflow-x: hidden;
+      -webkit-font-smoothing: antialiased;
     }
 
-    header {
-      text-align: center;
-      max-width: 720px;
-      margin-bottom: 2.5rem;
+    /* Retro Synthwave Perspective Horizon Grid Backdrop */
+    body::before {
+      content: "";
+      position: fixed;
+      inset: 0;
+      background-image:
+        linear-gradient(rgba(255, 42, 133, 0.06) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(0, 245, 212, 0.05) 1px, transparent 1px);
+      background-size: 36px 36px;
+      pointer-events: none;
+      z-index: 0;
     }
 
-    .studio-tag {
-      display: inline-block;
-      font-size: 0.75rem;
-      font-weight: 700;
-      letter-spacing: 0.18em;
-      text-transform: uppercase;
-      color: var(--accent-cyan);
-      background: rgba(56, 189, 248, 0.1);
-      border: 1px solid rgba(56, 189, 248, 0.3);
-      padding: 0.35rem 0.9rem;
-      border-radius: 999px;
-      margin-bottom: 1rem;
+    /* Optional CRT Scanlines Overlay */
+    body.crt-on::after {
+      content: "";
+      position: fixed;
+      inset: 0;
+      background: repeating-linear-gradient(
+        0deg,
+        rgba(0, 0, 0, 0.22) 0px,
+        rgba(0, 0, 0, 0.22) 1px,
+        transparent 1px,
+        transparent 3px
+      );
+      pointer-events: none;
+      z-index: 40;
     }
 
-    h1 {
-      font-size: clamp(2.2rem, 5vw, 3.4rem);
-      font-weight: 800;
-      letter-spacing: 0.04em;
-      background: linear-gradient(90deg, #e0f2fe, #38bdf8, #c084fc);
-      -webkit-background-clip: text;
-      -webkit-text-fill-color: transparent;
-      margin-bottom: 0.75rem;
+    .mono {
+      font-family: var(--font-mono);
+      font-variant-numeric: tabular-nums;
     }
 
-    header p {
-      color: var(--text-muted);
-      font-size: 1.05rem;
-      line-height: 1.6;
+    .pixel {
+      font-family: var(--font-pixel);
     }
 
-    .arcade-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(310px, 1fr));
-      gap: 1.75rem;
+    a, button {
+      font-family: inherit;
+    }
+
+    a:focus-visible, button:focus-visible {
+      outline: 2px solid var(--gold);
+      outline-offset: 2px;
+    }
+
+    .hub-shell {
+      position: relative;
+      z-index: 2;
       width: 100%;
-      max-width: 1160px;
-    }
-
-    .game-card {
-      background: var(--bg-panel);
-      border: 1px solid var(--border-glow);
-      border-radius: 16px;
-      padding: 1.75rem;
+      max-width: 1140px;
+      margin: 0 auto;
+      padding: 20px 24px 28px;
+      flex: 1;
       display: flex;
       flex-direction: column;
-      justify-content: space-between;
-      box-shadow: 0 18px 40px rgba(0, 0, 0, 0.55);
-      transition: transform 0.25s ease, border-color 0.25s ease, box-shadow 0.25s ease;
+      justify-content: center;
+      gap: 18px;
     }
 
-    .game-card:hover {
-      transform: translateY(-6px);
-      border-color: var(--accent-cyan);
-      box-shadow: 0 24px 50px rgba(56, 189, 248, 0.18);
-    }
-
-    .card-top {
+    /* =========================================================
+       1. DELUXE RETRO ARCADE MARQUEE TOP BAR
+       ========================================================= */
+    .arcade-marquee {
+      background: linear-gradient(135deg, #1b0e33 0%, #120822 50%, #1f0d38 100%);
+      border: 2px solid var(--gold);
+      border-radius: 14px;
+      padding: 14px 20px;
       display: flex;
-      justify-content: space-between;
       align-items: center;
-      margin-bottom: 1rem;
+      justify-content: space-between;
+      gap: 20px;
+      box-shadow:
+        0 0 24px rgba(255, 190, 11, 0.16),
+        inset 0 0 18px rgba(255, 42, 133, 0.14);
+      position: relative;
     }
 
-    .badge {
-      font-size: 0.75rem;
-      font-weight: 700;
-      padding: 0.25rem 0.65rem;
-      border-radius: 6px;
-      letter-spacing: 0.06em;
-      text-transform: uppercase;
-    }
-
-    .badge-3d {
-      background: rgba(56, 189, 248, 0.15);
-      color: #7dd3fc;
-      border: 1px solid rgba(56, 189, 248, 0.4);
-    }
-
-    .badge-2d {
-      background: rgba(168, 85, 247, 0.15);
-      color: #d8b4fe;
-      border: 1px solid rgba(168, 85, 247, 0.4);
-    }
-
-    .badge-tycoon {
-      background: rgba(245, 158, 11, 0.15);
-      color: #fcd34d;
-      border: 1px solid rgba(245, 158, 11, 0.4);
-    }
-
-    .version {
-      font-size: 0.8rem;
-      color: var(--text-muted);
-      font-family: monospace;
-    }
-
-    .game-card h2 {
-      font-size: 1.55rem;
-      margin-bottom: 0.6rem;
-      color: #ffffff;
-    }
-
-    .game-card p {
-      color: var(--text-muted);
-      font-size: 0.95rem;
-      line-height: 1.55;
-      margin-bottom: 1.25rem;
-    }
-
-    .feature-list {
-      list-style: none;
-      margin-bottom: 1.6rem;
+    .marquee-brand {
       display: flex;
-      flex-wrap: wrap;
-      gap: 0.45rem;
-    }
-
-    .feature-list li {
-      font-size: 0.78rem;
-      color: #cbd5e1;
-      background: rgba(255, 255, 255, 0.05);
-      border: 1px solid rgba(255, 255, 255, 0.1);
-      padding: 0.25rem 0.6rem;
-      border-radius: 6px;
-    }
-
-    .card-actions {
-      display: flex;
-      gap: 0.75rem;
-    }
-
-    .btn-play {
-      flex: 1;
-      text-align: center;
+      align-items: center;
+      gap: 14px;
       text-decoration: none;
-      font-weight: 700;
-      font-size: 0.95rem;
-      padding: 0.8rem 1rem;
-      border-radius: 10px;
-      background: linear-gradient(135deg, #0284c7, #38bdf8);
-      color: #030711;
-      transition: filter 0.2s ease;
+      color: var(--cream);
+      flex-shrink: 0;
     }
 
-    .btn-play:hover {
-      filter: brightness(1.12);
-    }
-
-    .btn-changelog {
-      text-decoration: none;
-      font-weight: 600;
+    /* 1x1 Square Marquee Emblem */
+    .marquee-emblem-1x1 {
+      width: 46px;
+      height: 46px;
+      aspect-ratio: 1 / 1;
+      border-radius: 8px;
+      background: linear-gradient(135deg, var(--gold) 0%, var(--amber) 100%);
+      border: 2px solid var(--cream);
+      color: #130824;
+      display: grid;
+      place-items: center;
+      font-family: var(--font-pixel);
       font-size: 0.85rem;
-      padding: 0.8rem 0.95rem;
+      box-shadow: 0 3px 0 #8a4b00;
+      flex-shrink: 0;
+    }
+
+    .brand-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .brand-title {
+      font-family: var(--font-arcade);
+      font-size: 1.35rem;
+      font-weight: 900;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--gold-light);
+      text-shadow: 0 2px 0 #7a1042, 0 0 12px rgba(255, 190, 11, 0.45);
+      line-height: 1;
+    }
+
+    .brand-sub {
+      font-family: var(--font-pixel);
+      font-size: 0.52rem;
+      color: var(--cyan);
+      letter-spacing: 0.06em;
+    }
+
+    /* Retro Cartridge Filter Selector */
+    .arcade-tabs {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px;
+      background: var(--bg-well);
+      border: 1.5px solid var(--border-brass);
       border-radius: 10px;
-      color: var(--text-main);
-      background: rgba(255, 255, 255, 0.06);
-      border: 1px solid rgba(255, 255, 255, 0.14);
+    }
+
+    .arcade-tab {
+      padding: 7px 13px;
+      border: 1px solid transparent;
+      border-radius: 6px;
+      background: transparent;
+      color: var(--text-muted);
+      font-family: var(--font-arcade);
+      font-size: 0.72rem;
+      font-weight: 700;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: all 0.14s ease;
+    }
+
+    .arcade-tab:hover {
+      color: var(--cream);
+    }
+
+    .arcade-tab.active {
+      background: linear-gradient(180deg, #2d1650 0%, #1c0d33 100%);
+      border-color: var(--gold);
+      color: var(--gold-light);
+      box-shadow: 0 0 10px rgba(255, 190, 11, 0.25);
+    }
+
+    /* Right Coin / CRT Status Controls */
+    .marquee-right {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      flex-shrink: 0;
+    }
+
+    .coin-counter {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-end;
+      gap: 4px;
+      font-size: 0.74rem;
+    }
+
+    .coin-blink {
+      font-family: var(--font-pixel);
+      font-size: 0.56rem;
+      color: var(--gold);
+      letter-spacing: 0.04em;
+    }
+
+    .save-bank {
+      font-size: 0.78rem;
+      color: var(--text-secondary);
+    }
+
+    .save-bank strong {
+      color: var(--cyan);
+    }
+
+    .btn-crt-toggle {
+      padding: 8px 11px;
+      border-radius: 8px;
+      border: 1.5px solid var(--border-cyan);
+      background: rgba(0, 245, 212, 0.1);
+      color: var(--cyan);
+      font-family: var(--font-pixel);
+      font-size: 0.55rem;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background-color 0.15s ease, transform 0.1s ease;
+    }
+
+    .btn-crt-toggle:hover {
+      background: rgba(0, 245, 212, 0.2);
+    }
+
+    /* =========================================================
+       2. FANCY RETRO CRT 3x5 GAME HUB CANVAS
+       - Total Canvas: 3 Rows x 5 Columns Grid
+       - Left Column of each row: Strict 1x1 Square Game Logo (184x184px)
+       - Right 4 Columns: Retro Description & Controls Panel right beside the 1x1 logo
+       ========================================================= */
+    .cabinet-bezel {
+      background: linear-gradient(180deg, #130a24 0%, #0d061a 100%);
+      border: 2px solid var(--border-brass);
+      border-radius: 18px;
+      padding: 18px;
+      box-shadow:
+        0 18px 48px rgba(0, 0, 0, 0.65),
+        inset 0 0 28px rgba(255, 190, 11, 0.08);
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    .bezel-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 0 4px 10px;
+      border-bottom: 1.5px dashed rgba(255, 190, 11, 0.3);
+      flex-wrap: wrap;
+    }
+
+    .bezel-title-group {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .bezel-led {
+      width: 10px;
+      height: 10px;
+      border-radius: 2px;
+      background: var(--cyan);
+      box-shadow: 0 0 8px var(--cyan);
+    }
+
+    .bezel-title-group h1 {
+      font-family: var(--font-arcade);
+      font-size: 1.05rem;
+      font-weight: 800;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--cream);
+    }
+
+    .bezel-spec-tag {
+      font-family: var(--font-pixel);
+      font-size: 0.55rem;
+      color: var(--gold);
+      letter-spacing: 0.05em;
+    }
+
+    /* 3x5 Total Canvas Grid Container */
+    .hub-canvas-3x5 {
+      display: grid;
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      gap: 16px;
+    }
+
+    /* Each Game Row spans all 5 columns:
+       Left side bar/logo = strict 1x1 Square (184x184px)
+       Right side = Description Panel immediately to the right of the 1x1 logo */
+    .hub-game-row {
+      grid-column: 1 / -1;
+      display: grid;
+      grid-template-columns: 184px minmax(0, 1fr);
+      gap: 18px;
+      align-items: start;
+    }
+
+    .hub-game-row.hidden-row {
+      display: none;
+    }
+
+    /* =========================================================
+       STRICT 1x1 SQUARE SIDE BAR / GAME LOGO CARTRIDGE TILE
+       ========================================================= */
+    .game-logo-1x1 {
+      width: 184px;
+      height: 184px;
+      min-width: 184px;
+      min-height: 184px;
+      max-width: 184px;
+      max-height: 184px;
+      aspect-ratio: 1 / 1;
+      background: radial-gradient(circle at 50% 45%, #1d1036 0%, #090412 100%);
+      border: 2px solid var(--gold);
+      border-radius: 12px;
+      position: relative;
+      overflow: hidden;
       display: flex;
       align-items: center;
       justify-content: center;
-      transition: background 0.2s ease;
-    }
-
-    .btn-changelog:hover {
-      background: rgba(255, 255, 255, 0.12);
-    }
-
-    footer {
-      margin-top: 3rem;
-      text-align: center;
-      color: var(--text-muted);
-      font-size: 0.85rem;
-    }
-
-    footer a {
-      color: var(--accent-cyan);
       text-decoration: none;
+      cursor: pointer;
+      flex-shrink: 0;
+      box-shadow:
+        0 6px 0 #664200,
+        0 10px 20px rgba(0, 0, 0, 0.55),
+        inset 0 0 18px rgba(255, 190, 11, 0.18);
+      transition: transform 0.15s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.15s ease, border-color 0.15s ease;
+    }
+
+    .hub-game-row:hover .game-logo-1x1,
+    .hub-game-row.selected-row .game-logo-1x1 {
+      border-color: var(--cyan);
+      transform: translateY(-2px);
+      box-shadow:
+        0 8px 0 #007a6a,
+        0 0 22px rgba(0, 245, 212, 0.32),
+        inset 0 0 20px rgba(0, 245, 212, 0.22);
+    }
+
+    .logo-corner-tag {
+      position: absolute;
+      top: 8px;
+      left: 8px;
+      padding: 3px 6px;
+      border-radius: 4px;
+      background: rgba(9, 4, 18, 0.92);
+      border: 1px solid var(--gold);
+      font-family: var(--font-pixel);
+      font-size: 0.48rem;
+      color: var(--gold-light);
+      letter-spacing: 0.04em;
+      z-index: 2;
+    }
+
+    .logo-ratio-tag {
+      position: absolute;
+      top: 8px;
+      right: 8px;
+      padding: 3px 6px;
+      border-radius: 4px;
+      background: rgba(255, 42, 133, 0.22);
+      border: 1px solid var(--magenta);
+      font-family: var(--font-pixel);
+      font-size: 0.48rem;
+      color: #ff85b8;
+      z-index: 2;
+    }
+
+    .logo-bottom-plate {
+      position: absolute;
+      inset: auto 0 0 0;
+      padding: 7px 6px 6px;
+      background: linear-gradient(180deg, rgba(9, 4, 18, 0.1) 0%, rgba(9, 4, 18, 0.95) 38%);
+      border-top: 1px solid rgba(255, 190, 11, 0.3);
+      font-family: var(--font-arcade);
+      font-size: 0.78rem;
+      font-weight: 900;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--gold-light);
+      text-align: center;
+      text-shadow: 0 1px 0 #000;
+    }
+
+    /* =========================================================
+       RIGHT-SIDE RETRO DESCRIPTION PANEL (Just to the right of 1x1 logo)
+       ========================================================= */
+    .game-desc-panel {
+      min-height: 184px;
+      background: linear-gradient(135deg, var(--bg-panel) 0%, #120924 100%);
+      border: 2px solid rgba(255, 190, 11, 0.32);
+      border-radius: 12px;
+      padding: 14px 20px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 10px;
+      min-width: 0;
+      box-shadow:
+        0 6px 0 rgba(24, 10, 44, 0.95),
+        inset 0 0 22px rgba(255, 42, 133, 0.07);
+      transition: border-color 0.16s ease, background 0.16s ease, box-shadow 0.16s ease;
+    }
+
+    .hub-game-row:hover .game-desc-panel,
+    .hub-game-row.selected-row .game-desc-panel {
+      background: linear-gradient(135deg, var(--bg-panel-active) 0%, #170b2e 100%);
+      border-color: var(--gold);
+      box-shadow:
+        0 6px 0 #593800,
+        inset 0 0 24px rgba(255, 190, 11, 0.12);
+    }
+
+    .desc-top {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    .desc-title-wrap {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .desc-meta {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-family: var(--font-pixel);
+      font-size: 0.52rem;
+      color: var(--cyan);
+      letter-spacing: 0.04em;
+    }
+
+    .desc-title {
+      font-family: var(--font-arcade);
+      font-size: 1.55rem;
+      font-weight: 900;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+      color: var(--cream);
+      text-shadow: 0 2px 0 #5e1139;
+      line-height: 1.08;
+    }
+
+    .desc-save-readout {
+      font-family: var(--font-mono);
+      font-size: 0.76rem;
+      font-weight: 700;
+      color: var(--gold-light);
+      padding: 5px 11px;
+      background: rgba(255, 190, 11, 0.12);
+      border: 1.5px solid var(--gold);
+      border-radius: 6px;
+      white-space: nowrap;
+      box-shadow: inset 0 0 8px rgba(255, 190, 11, 0.2);
+    }
+
+    .desc-copy {
+      font-size: 0.92rem;
+      line-height: 1.52;
+      color: var(--text-secondary);
+      max-width: 78ch;
+    }
+
+    .desc-footer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding-top: 9px;
+      border-top: 1px dashed rgba(255, 190, 11, 0.28);
+      flex-wrap: wrap;
+    }
+
+    .desc-specs {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      flex-wrap: wrap;
+      font-size: 0.78rem;
+      color: var(--text-muted);
+    }
+
+    .desc-specs strong {
+      color: var(--cream);
+      font-weight: 700;
+    }
+
+    .desc-actions {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-shrink: 0;
+    }
+
+    /* Tactile 3D Retro Arcade Push-Buttons */
+    .btn-arcade-play {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      padding: 9px 18px;
+      border-radius: 8px;
+      border: 2px solid var(--cream);
+      background: linear-gradient(180deg, var(--gold-light) 0%, var(--amber) 100%);
+      color: #160824;
+      font-family: var(--font-arcade);
+      font-size: 0.78rem;
+      font-weight: 900;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      text-decoration: none;
+      cursor: pointer;
+      white-space: nowrap;
+      box-shadow: 0 4px 0 #7a3e00, 0 0 14px rgba(255, 190, 11, 0.35);
+      transition: transform 0.1s ease, box-shadow 0.1s ease, filter 0.12s ease;
+    }
+
+    .btn-arcade-play:hover {
+      filter: brightness(1.08);
+    }
+
+    .btn-arcade-play:active {
+      transform: translateY(3px);
+      box-shadow: 0 1px 0 #7a3e00;
+    }
+
+    .btn-arcade-info {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      padding: 9px 14px;
+      border-radius: 8px;
+      border: 1.5px solid var(--magenta);
+      background: rgba(255, 42, 133, 0.15);
+      color: var(--cream);
+      font-family: var(--font-arcade);
+      font-size: 0.74rem;
+      font-weight: 700;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+      text-decoration: none;
+      cursor: pointer;
+      white-space: nowrap;
+      box-shadow: 0 4px 0 #5e0b2e;
+      transition: transform 0.1s ease, box-shadow 0.1s ease, background-color 0.14s ease;
+    }
+
+    .btn-arcade-info:hover {
+      background: rgba(255, 42, 133, 0.28);
+    }
+
+    .btn-arcade-info:active {
+      transform: translateY(3px);
+      box-shadow: 0 1px 0 #5e0b2e;
+    }
+
+    /* Row 3 Retro Cabinet Diagnostic & Control Deck */
+    .inspector-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 10px;
+    }
+
+    .inspector-cell {
+      background: rgba(10, 5, 20, 0.75);
+      border: 1px solid rgba(0, 245, 212, 0.28);
+      border-radius: 8px;
+      padding: 9px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .inspector-label {
+      font-family: var(--font-pixel);
+      font-size: 0.48rem;
+      color: var(--gold);
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+    }
+
+    .inspector-val {
+      font-size: 0.82rem;
+      font-weight: 600;
+      color: var(--cream);
+      line-height: 1.35;
+    }
+
+    /* =========================================================
+       RETRO MANUAL / PATCH NOTES MODAL
+       ========================================================= */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 60;
+      background: rgba(6, 2, 12, 0.86);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+    }
+
+    .modal-backdrop.hidden {
+      display: none;
+    }
+
+    .modal-panel {
+      width: 100%;
+      max-width: 560px;
+      background: linear-gradient(180deg, #1b0e33 0%, #110820 100%);
+      border: 2px solid var(--gold);
+      border-radius: 14px;
+      padding: 22px;
+      box-shadow: 0 0 36px rgba(255, 190, 11, 0.25);
+    }
+
+    .modal-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 14px;
+      padding-bottom: 12px;
+      border-bottom: 1.5px dashed rgba(255, 190, 11, 0.38);
+    }
+
+    .modal-header h2 {
+      font-family: var(--font-arcade);
+      font-size: 1.3rem;
+      font-weight: 900;
+      color: var(--gold-light);
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+    }
+
+    .modal-close {
+      background: rgba(255, 42, 133, 0.2);
+      border: 1.5px solid var(--magenta);
+      color: var(--cream);
+      width: 34px;
+      height: 34px;
+      border-radius: 8px;
+      cursor: pointer;
+      font-weight: 800;
+    }
+
+    .modal-body {
+      font-size: 0.9rem;
+      line-height: 1.62;
+      color: var(--text-secondary);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    /* =========================================================
+       RETRO CABINET FOOTER
+       ========================================================= */
+    .arcade-footer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      padding: 4px 6px 0;
+      font-size: 0.78rem;
+      color: var(--text-muted);
+      flex-wrap: wrap;
+    }
+
+    .footer-links {
+      display: flex;
+      align-items: center;
+      gap: 18px;
+    }
+
+    .footer-links a {
+      color: var(--gold-light);
+      text-decoration: none;
+      font-weight: 600;
+      transition: color 0.14s ease;
+    }
+
+    .footer-links a:hover {
+      color: var(--cyan);
+    }
+
+    @media (max-width: 820px) {
+      .arcade-marquee {
+        flex-wrap: wrap;
+      }
+      .hub-game-row {
+        grid-template-columns: 164px minmax(0, 1fr);
+      }
+      .game-logo-1x1 {
+        width: 164px;
+        height: 164px;
+        min-width: 164px;
+        min-height: 164px;
+        max-width: 164px;
+        max-height: 164px;
+      }
+      .game-desc-panel {
+        min-height: 164px;
+      }
+      .inspector-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    @media (max-width: 560px) {
+      .hub-game-row {
+        grid-template-columns: 1fr;
+      }
+      .game-logo-1x1 {
+        width: 164px;
+        height: 164px;
+      }
     }
   </style>
 </head>
-<body>
-  <header>
-    <div class="studio-tag">Volcan Studio // HTML5 Browser Arcade</div>
-    <h1>WEB ARCADE</h1>
-    <p>Zero-install, single-file HTML5 action games built for instant browser play across desktop and mobile devices.</p>
-  </header>
-
-  <main class="arcade-grid">
-    <!-- Cyber Strike 3D -->
-    <article class="game-card">
-      <div>
-        <div class="card-top">
-          <span class="badge badge-3d">3D WebGL FPS</span>
-          <span class="version">v1.1.0</span>
+<body class="crt-on">
+  <div class="hub-shell">
+    <!-- 1. DELUXE RETRO ARCADE MARQUEE HEADER -->
+    <header class="arcade-marquee">
+      <a href="./index.html" class="marquee-brand">
+        <span class="marquee-emblem-1x1">1P</span>
+        <div class="brand-stack">
+          <span class="brand-title">Volcan Retro Hub</span>
+          <span class="brand-sub">DELUXE 3×5 ARCADE LAUNCHER · 1×1 CARTRIDGE DECK</span>
         </div>
-        <h2>Cyber Strike 3D</h2>
-        <p>Fast-paced 3D sci-fi arena shooter powered by Three.js. Battle endless waves of rogue synth-bots, customize a 3-slot weapon armory, and link up in browser-tab LAN rooms.</p>
-        <ul class="feature-list">
-          <li>30+ Sci-Fi Weapons</li>
-          <li>Attachments & Skins</li>
-          <li>2x Headshot Crits</li>
-          <li>Local Tab Multiplayer</li>
-          <li>Commander Upgrades</li>
-        </ul>
-      </div>
-      <div class="card-actions">
-        <a class="btn-play" href="./Cyber%20Strike%203D/index.html">Launch Game</a>
-        <a class="btn-changelog" href="./Cyber%20Strike%203D/CHANGELOG.md">Patch Notes</a>
-      </div>
-    </article>
+      </a>
 
-    <!-- Cyber Arena 2D -->
-    <article class="game-card">
-      <div>
-        <div class="card-top">
-          <span class="badge badge-2d">2D Canvas Action</span>
-          <span class="version">v1.0.0</span>
+      <div class="arcade-tabs" role="tablist" aria-label="Filter arcade cartridges">
+        <button type="button" class="arcade-tab active" data-filter="all">All Carts (2)</button>
+        <button type="button" class="arcade-tab" data-filter="3d">3D Polygon</button>
+        <button type="button" class="arcade-tab" data-filter="2d">2D Vector</button>
+      </div>
+
+      <div class="marquee-right">
+        <div class="coin-counter">
+          <span class="coin-blink">INSERT COIN · FREE PLAY</span>
+          <span class="save-bank">
+            BANK: <strong class="mono" id="top-cash">$500</strong> · FIXED: <strong class="mono" id="top-fixed">0</strong>
+          </span>
         </div>
-        <h2>Cyber Arena 2D</h2>
-        <p>Ultra-optimized 60 FPS circular bot battle royale with auto-lock targeting, tactical sprint bursts, boss waves, risk zones, and daily credit missions.</p>
-        <ul class="feature-list">
-          <li>60 FPS Engine</li>
-          <li>Starting Perks</li>
-          <li>Boss Waves & Bounties</li>
-          <li>Daily Missions</li>
-          <li>Desktop + Touch</li>
-        </ul>
+        <button type="button" id="btn-crt" class="btn-crt-toggle" title="Toggle CRT Scanlines">CRT: ON</button>
       </div>
-      <div class="card-actions">
-        <a class="btn-play" href="./Cyber%20Arena%202D/index.html">Launch Game</a>
-        <a class="btn-changelog" href="./Cyber%20Arena%202D/CHANGELOG.md">Patch Notes</a>
-      </div>
-    </article>
+    </header>
 
-    <!-- Car Repair Tycoon -->
-    <article class="game-card">
-      <div>
-        <div class="card-top">
-          <span class="badge badge-tycoon">3D WebGL Tycoon</span>
-          <span class="version">v1.0.0</span>
+    <!-- 2. FANCY RETRO CRT 3x5 GAME HUB CANVAS
+         Each row pairs a strict 1x1 Square Game Cartridge Logo on the left
+         with its retro VFD Description & Controls panel immediately on the right -->
+    <main class="cabinet-bezel" aria-label="Retro Game Hub 3x5 Canvas">
+      <div class="bezel-header">
+        <div class="bezel-title-group">
+          <span class="bezel-led" aria-hidden="true"></span>
+          <h1>Select Game Cartridge</h1>
         </div>
-        <h2>Car Repair Tycoon</h2>
-        <p>Run your own 3D garage powered by Three.js and .GLB models. Repair damaged vehicles on hydraulic lifts, hire mechanic workers, unlock new bays, and customize your outfit.</p>
-        <ul class="feature-list">
-          <li>3D .GLB Vehicles</li>
-          <li>Hydraulic Lift Bays</li>
-          <li>Hire AI Workers</li>
-          <li>Outfit Customizer</li>
-          <li>Desktop + Touch</li>
-        </ul>
+        <span class="bezel-spec-tag">1×1 LOGO SIDEBAR + RIGHT DESCRIPTION · 3×5 TOTAL CANVAS</span>
       </div>
-      <div class="card-actions">
-        <a class="btn-play" href="./Car%20Repair%20Tycoon/index.html">Launch Game</a>
-        <a class="btn-changelog" href="./Car%20Repair%20Tycoon/README.md">Game Info</a>
-      </div>
-    </article>
-  </main>
 
-  <footer>
-    <p>Built with HTML5 Canvas, WebGL & Vanilla JavaScript &bull; <a href="https://github.com/livemaster4802/Web-Arcade" target="_blank" rel="noopener">GitHub Repository</a></p>
-  </footer>
+      <div class="hub-canvas-3x5">
+        <!-- =======================================================
+             ROW 1 OF 3 (1x1 Square Logo on Left + Description Just on the Right)
+             CARTRIDGE 01: CAR REPAIR TYCOON 3D
+             ======================================================= -->
+        <article
+          class="hub-game-row selected-row"
+          data-category="3d"
+          data-game="tycoon"
+          tabindex="0"
+        >
+          <!-- Strict 1x1 Square Retro Cartridge Logo (184x184px) -->
+          <a
+            href="./Car%20Repair%20Tycoon/index.html"
+            class="game-logo-1x1"
+            aria-label="Start Car Repair Tycoon 3D"
+          >
+            <span class="logo-corner-tag">3D GLB</span>
+            <span class="logo-ratio-tag">1×1</span>
+            <svg viewBox="0 0 184 184" width="100%" height="100%" fill="none" aria-hidden="true">
+              <rect width="184" height="184" fill="#0D061A"/>
+              <!-- Retro Synthwave Sun & Grid inside the 1x1 Square -->
+              <circle cx="92" cy="78" r="46" fill="url(#retroSun1)" fill-opacity="0.85"/>
+              <path d="M0 128H184M0 142H184M0 156H184" stroke="#FF2A85" stroke-opacity="0.4" stroke-width="1.2"/>
+              <path d="M92 128V184M56 128L22 184M128 128L162 184" stroke="#00F5D4" stroke-opacity="0.35" stroke-width="1.2"/>
+              <!-- Hydraulic Lift Posts -->
+              <rect x="26" y="34" width="11" height="104" rx="2" fill="#23143D" stroke="#FFBE0B" stroke-width="2"/>
+              <rect x="147" y="34" width="11" height="104" rx="2" fill="#23143D" stroke="#FFBE0B" stroke-width="2"/>
+              <rect x="33" y="102" width="118" height="8" rx="2" fill="#FFBE0B"/>
+              <!-- Retro 3D Muscle / Sports Car -->
+              <path d="M52 84L67 56H117L132 84H52Z" fill="#1F1138" stroke="#00F5D4" stroke-width="2"/>
+              <rect x="42" y="79" width="100" height="19" rx="4" fill="#FF2A85" stroke="#FFF8EB" stroke-width="1.8"/>
+              <!-- Neon Headlights -->
+              <rect x="46" y="83" width="9" height="6" rx="1" fill="#FFE066"/>
+              <rect x="129" y="83" width="9" height="6" rx="1" fill="#FFE066"/>
+              <!-- Wheels -->
+              <circle cx="64" cy="99" r="11" fill="#090412" stroke="#FFF8EB" stroke-width="3"/>
+              <circle cx="120" cy="99" r="11" fill="#090412" stroke="#FFF8EB" stroke-width="3"/>
+              <!-- Arcade Golden Wrench Crest -->
+              <path d="M77 36H107" stroke="#FFE066" stroke-width="4.5" stroke-linecap="round"/>
+              <circle cx="74" cy="36" r="5.5" stroke="#FFE066" stroke-width="2.5" fill="#120824"/>
+              <circle cx="110" cy="36" r="5.5" stroke="#FFE066" stroke-width="2.5" fill="#120824"/>
+              <defs>
+                <linearGradient id="retroSun1" x1="92" y1="32" x2="92" y2="124" gradientUnits="userSpaceOnUse">
+                  <stop offset="0%" stop-color="#FFBE0B"/>
+                  <stop offset="100%" stop-color="#FF2A85"/>
+                </linearGradient>
+              </defs>
+            </svg>
+            <span class="logo-bottom-plate">Car Repair 3D</span>
+          </a>
+
+          <!-- Description Panel Just on the Right Side of the 1x1 Logo -->
+          <div class="game-desc-panel">
+            <div>
+              <div class="desc-top">
+                <div class="desc-title-wrap">
+                  <div class="desc-meta">
+                    <span>CARTRIDGE 01</span>
+                    <span aria-hidden="true">·</span>
+                    <span>THREE.JS WEBGL</span>
+                    <span aria-hidden="true">·</span>
+                    <span>VER 1.2.0</span>
+                  </div>
+                  <h2 class="desc-title">Car Repair Tycoon</h2>
+                </div>
+                <span class="desc-save-readout" id="tycoon-save-chip">RAM: $500 · 0 FIXED</span>
+              </div>
+
+              <p class="desc-copy">
+                Run a 3-bay 3D retro-industrial auto garage! Repair damaged .GLB cars on rising hydraulic lifts, chain 2.5× wrench combos, hire AI mechanic crew, and customize your mechanic outfit with full 3D object collision and lift-riding physics.
+              </p>
+            </div>
+
+            <div class="desc-footer">
+              <div class="desc-specs">
+                <span>JOYSTICK: <strong>WASD + SHIFT SPRINT + SPACE JUMP</strong></span>
+                <span>ACTION: <strong>E KEY / TAP PARTS</strong></span>
+                <span>PHYSICS: <strong>3D AABB + LIFT RIDING</strong></span>
+              </div>
+
+              <div class="desc-actions">
+                <button type="button" class="btn-arcade-info" data-modal="tycoon">Manual</button>
+                <a href="./Car%20Repair%20Tycoon/index.html" class="btn-arcade-play">Start 1P ▶</a>
+              </div>
+            </div>
+          </div>
+        </article>
+
+        <!-- =======================================================
+             ROW 2 OF 3 (1x1 Square Logo on Left + Description Just on the Right)
+             CARTRIDGE 02: ARENA.IO
+             ======================================================= -->
+        <article
+          class="hub-game-row"
+          data-category="2d"
+          data-game="arena"
+          tabindex="0"
+        >
+          <!-- Strict 1x1 Square Retro Cartridge Logo (184x184px) -->
+          <a
+            href="./Arena.io/index.html"
+            class="game-logo-1x1"
+            aria-label="Start Arena.io"
+          >
+            <span class="logo-corner-tag">.IO 60HZ</span>
+            <span class="logo-ratio-tag">1×1</span>
+            <svg viewBox="0 0 184 184" width="100%" height="100%" fill="none" aria-hidden="true">
+              <rect width="184" height="184" fill="#080514"/>
+              <!-- Retro .IO Hex & Vector Radar Rings -->
+              <circle cx="92" cy="84" r="60" stroke="#FF2A85" stroke-opacity="0.6" stroke-width="2"/>
+              <circle cx="92" cy="84" r="43" stroke="#00F5D4" stroke-opacity="0.7" stroke-width="1.8" stroke-dasharray="6 4"/>
+              <circle cx="92" cy="84" r="26" stroke="#FFBE0B" stroke-opacity="0.85" stroke-width="2"/>
+              <!-- EMP Nova Ring -->
+              <circle cx="92" cy="84" r="34" stroke="#00F5D4" stroke-opacity="0.4" stroke-width="3" stroke-dasharray="3 5"/>
+              <!-- Vector Crosshairs -->
+              <path d="M22 84H162M92 16V152" stroke="#2D1650" stroke-width="1.5"/>
+              <!-- Twin Ricochet Laser Beams -->
+              <path d="M92 84L130 54L146 72" stroke="#00F5D4" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
+              <path d="M92 84L54 110" stroke="#FFBE0B" stroke-width="2.2" stroke-dasharray="3 3"/>
+              <!-- XP Energy Orbs -->
+              <circle cx="72" cy="52" r="3.5" fill="#FFE066"/>
+              <circle cx="118" cy="112" r="3.5" fill="#00F5D4"/>
+              <circle cx="122" cy="96" r="2.8" fill="#FF2A85"/>
+              <!-- Neon Player & Enemy Nodes -->
+              <circle cx="92" cy="84" r="10.5" fill="#00F5D4" stroke="#FFF8EB" stroke-width="2.5"/>
+              <circle cx="130" cy="54" r="7.5" fill="#FF2A85" stroke="#FFF8EB" stroke-width="1.8"/>
+              <circle cx="54" cy="110" r="7" fill="#FF2A85"/>
+            </svg>
+            <span class="logo-bottom-plate">Arena.io</span>
+          </a>
+
+          <!-- Description Panel Just on the Right Side of the 1x1 Logo -->
+          <div class="game-desc-panel">
+            <div>
+              <div class="desc-top">
+                <div class="desc-title-wrap">
+                  <div class="desc-meta">
+                    <span>CARTRIDGE 02</span>
+                    <span aria-hidden="true">·</span>
+                    <span>TACTICAL .IO BATTLE ROYALE</span>
+                    <span aria-hidden="true">·</span>
+                    <span>VER 2.0.0</span>
+                  </div>
+                  <h2 class="desc-title">Arena.io</h2>
+                </div>
+                <span class="desc-save-readout" id="arena-save-chip">RAM: 1P READY</span>
+              </div>
+
+              <p class="desc-copy">
+                High-voltage 60 FPS .IO circular battle royale! Collect magnetic XP Energy Orbs to evolve across 10 match tiers, trigger the active EMP Phase Dash (E / Q / Right-Click) to stun bots and vaporize enemy fire, bank ricochet plasma shots off cover, and ride Hyper-Boost Pads!
+              </p>
+            </div>
+
+            <div class="desc-footer">
+              <div class="desc-specs">
+                <span>MOVE: <strong>WASD + SHIFT TURBO + E/Q EMP DASH</strong></span>
+                <span>EVOLUTION: <strong>XP ORBS (LVL 1–10) + RICOCHET</strong></span>
+                <span>ARENA: <strong>BOOST PADS &amp; BOSS WAVES</strong></span>
+              </div>
+
+              <div class="desc-actions">
+                <button type="button" class="btn-arcade-info" data-modal="arena">Manual</button>
+                <a href="./Arena.io/index.html" class="btn-arcade-play">Start 1P ▶</a>
+              </div>
+            </div>
+          </div>
+        </article>
+
+        <!-- =======================================================
+             ROW 3 OF 3 (1x1 Square Logo on Left + Description Just on the Right)
+             RETRO ARCADE CONTROL DECK & ACTIVE SLOT INSPECTOR (Completes 3x5 Canvas)
+             ======================================================= -->
+        <section class="hub-game-row" aria-label="Retro Arcade Control Deck and Inspector">
+          <!-- Strict 1x1 Square Arcade Deck Logo (184x184px) -->
+          <div class="game-logo-1x1" id="inspector-logo-tile">
+            <span class="logo-corner-tag" id="inspector-tag">DECK · 3×5</span>
+            <span class="logo-ratio-tag">1×1</span>
+            <svg viewBox="0 0 184 184" width="100%" height="100%" fill="none" aria-hidden="true">
+              <rect width="184" height="184" fill="#0B0517"/>
+              <!-- Mini 3x5 Grid Schematic + Arcade Joystick Emblem inside the 1x1 Square -->
+              <rect x="24" y="36" width="26" height="26" rx="4" fill="#FFBE0B" stroke="#FFF8EB" stroke-width="1.5"/>
+              <rect x="56" y="36" width="104" height="26" rx="4" fill="#1D1036" stroke="#FFBE0B" stroke-width="1.5"/>
+              <rect x="24" y="69" width="26" height="26" rx="4" fill="#00F5D4" stroke="#FFF8EB" stroke-width="1.5"/>
+              <rect x="56" y="69" width="104" height="26" rx="4" fill="#1D1036" stroke="#00F5D4" stroke-width="1.5"/>
+              <rect x="24" y="102" width="26" height="26" rx="4" fill="#FF2A85" stroke="#FFF8EB" stroke-width="1.5"/>
+              <rect x="56" y="102" width="104" height="26" rx="4" fill="#1D1036" stroke="#FF2A85" stroke-width="1.5"/>
+              <!-- Arcade Buttons Accent -->
+              <circle cx="76" cy="115" r="5" fill="#FFBE0B"/>
+              <circle cx="94" cy="115" r="5" fill="#00F5D4"/>
+              <circle cx="112" cy="115" r="5" fill="#FF2A85"/>
+            </svg>
+            <span class="logo-bottom-plate" id="inspector-short-name">Arcade Deck</span>
+          </div>
+
+          <!-- Right-Side Active Cartridge Telemetry & Controls Panel -->
+          <div class="game-desc-panel">
+            <div class="desc-top">
+              <div class="desc-title-wrap">
+                <div class="desc-meta">
+                  <span>SLOT 03 · CABINET TELEMETRY DECK</span>
+                  <span aria-hidden="true">·</span>
+                  <span id="inspector-engine-label">HOVER OR SELECT ANY CARTRIDGE ABOVE</span>
+                </div>
+                <h2 class="desc-title" id="inspector-title">Car Repair Tycoon · Slot 01</h2>
+              </div>
+              <a href="./Car%20Repair%20Tycoon/index.html" id="inspector-launch-link" class="btn-arcade-info">Launch Active ▶</a>
+            </div>
+
+            <div class="inspector-grid">
+              <div class="inspector-cell">
+                <span class="inspector-label">Cabinet Controls</span>
+                <span class="inspector-val" id="inspector-controls">WASD Move · Shift Sprint · Space Jump · E / Tap Wrench</span>
+              </div>
+              <div class="inspector-cell">
+                <span class="inspector-label">Engine &amp; Physics</span>
+                <span class="inspector-val" id="inspector-tech">Three.js WebGL · Full 3D AABB &amp; Lift-Riding Collision</span>
+              </div>
+              <div class="inspector-cell">
+                <span class="inspector-label">Memory Card (Local RAM)</span>
+                <span class="inspector-val mono" id="inspector-save">$500 Cash · 0 Fixed · 0 AI Crew</span>
+              </div>
+            </div>
+          </div>
+        </section>
+      </div>
+    </main>
+
+    <!-- 3. RETRO ARCADE FOOTER -->
+    <footer class="arcade-footer">
+      <span>VOLCAN STUDIO ARCADE · 1×1 CARTRIDGE LOGO + RIGHT DESCRIPTION · 3×5 CANVAS</span>
+      <div class="footer-links">
+        <a href="./Car%20Repair%20Tycoon/index.html">Car Repair Tycoon</a>
+        <a href="./Arena.io/index.html">Arena.io</a>
+        <a href="https://github.com/livemaster4802/Web-Arcade" target="_blank" rel="noopener">GitHub Repo</a>
+      </div>
+    </footer>
+  </div>
+
+  <!-- RETRO MANUAL / PATCH NOTES MODAL -->
+  <div id="info-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+    <div class="modal-panel">
+      <div class="modal-header">
+        <h2 id="modal-title">Cartridge Manual</h2>
+        <button type="button" id="modal-close" class="modal-close" aria-label="Close manual">✕</button>
+      </div>
+      <div id="modal-body" class="modal-body"></div>
+    </div>
+  </div>
+
+  <script>
+    const GAME_PROFILES = {
+      tycoon: {
+        title: 'Car Repair Tycoon · Slot 01',
+        shortName: 'Car Repair 3D',
+        tag: '3D · SLOT 01',
+        engine: 'THREE.JS R128 + GLTFLOADER · 3D GARAGE SIM',
+        controls: 'WASD Move · Shift Sprint · Space Jump · E / Tap Wrench',
+        tech: 'Three.js WebGL · Full 3D AABB & Lift-Riding Collision',
+        save: '$500 Cash · 0 Fixed · 0 AI Crew',
+        href: './Car%20Repair%20Tycoon/index.html',
+        notesTitle: 'Car Repair Tycoon · v1.2.0 Manual',
+        notes: [
+          'Full 3D AABB and cylinder collision across all garage walls, tool chests, lift posts, overhead signs, upgrade terminal, moving lift rails, cars, and AI workers.',
+          'Lift-riding and vehicle-roof physics: jump onto hydraulic rails or car roofs and ride smoothly as lifts elevate.',
+          'Wrench combo multiplier (up to 2.5x damage) with floating 3D world-space damage and cash popups.',
+          'Compact single-row HUD with clickable car-part repair segments, Zen mode toggle (H), and shared Three.js material pooling.'
+        ]
+      },
+      arena: {
+        title: 'Arena.io · Slot 02',
+        shortName: 'Arena.io',
+        tag: '.IO · SLOT 02',
+        engine: 'ARENA.IO v2.0 VECTOR ENGINE · 60 FPS BATTLE ROYALE',
+        controls: 'WASD / Arrows Move · Shift Turbo · E / Q / Right-Click EMP Dash',
+        tech: 'XP Orb Leveling (LVL 1–10) · EMP Nova · Hyper-Boost Pads · Ricochet',
+        save: '1P Ready · Local RAM Active',
+        href: './Arena.io/index.html',
+        notesTitle: 'Arena.io · v2.0.0 Update Manual',
+        notes: [
+          'Renamed from Cyber Arena 2D to Arena.io with a new Neon-Vector .IO synth-grid visual theme and 4 switchable color palettes.',
+          'NEW .IO XP Orb Leveling & Tier Evolution (LVL 1–10): collect magnetic XP orbs dropped across the map and from defeated bots to boost max HP, weapon power, and evolve your rank title.',
+          'NEW Active EMP Phase Dash (E / Q / Right-Click / Touch EMP Button): dash forward with brief invulnerability while releasing an EMP blast that damages and stuns nearby bots and vaporizes enemy projectiles.',
+          'NEW Hyper-Boost Pads & Ricochet Plasma Bolts: hit the 4 glowing arena boost rings for a 2.2x speed surge and bank plasma shots off circular cover at Level 3+ or while buffed.'
+        ]
+      }
+    };
+
+    // 1. Read live localStorage progression
+    (function syncSaves() {
+      try {
+        const tycoonRaw = localStorage.getItem('car_fixing_tycoon_glb_v8');
+        if (tycoonRaw) {
+          const data = JSON.parse(tycoonRaw);
+          const cash = Number.isFinite(Number(data.cash)) ? Number(data.cash) : 500;
+          const fixed = Number.isFinite(Number(data.carsFixed)) ? Number(data.carsFixed) : 0;
+          const crew = (data.upgrades && Number(data.upgrades.ai_mech)) || 0;
+          const summary = '$' + cash.toLocaleString() + ' Cash · ' + fixed + ' Fixed · ' + crew + ' Crew';
+          document.getElementById('top-cash').textContent = '$' + cash.toLocaleString();
+          document.getElementById('top-fixed').textContent = fixed.toLocaleString();
+          document.getElementById('tycoon-save-chip').textContent =
+            'RAM: $' + cash.toLocaleString() + ' · ' + fixed + ' FIXED';
+          GAME_PROFILES.tycoon.save = summary;
+          document.getElementById('inspector-save').textContent = summary;
+        }
+      } catch (e) {}
+
+      try {
+        const directCredits = parseInt(localStorage.getItem('cyberArenaCredits'), 10);
+        const arenaRaw = localStorage.getItem('cyber_arena_save_v1') || localStorage.getItem('cyberArenaSave');
+        let creditsVal = Number.isFinite(directCredits) ? directCredits : null;
+        if (creditsVal === null && arenaRaw) {
+          const data = JSON.parse(arenaRaw);
+          if (data && typeof data.credits === 'number') creditsVal = data.credits;
+        }
+        if (creditsVal !== null) {
+          const summary = creditsVal.toLocaleString() + ' Credits Saved';
+          document.getElementById('arena-save-chip').textContent =
+            'RAM: ' + creditsVal.toLocaleString() + ' CR';
+          GAME_PROFILES.arena.save = summary;
+        }
+      } catch (e) {}
+    })();
+
+    // 2. Interactive Cartridge Row Selection
+    const gameRows = document.querySelectorAll('.hub-game-row[data-game]');
+    function setActiveGame(key) {
+      const profile = GAME_PROFILES[key];
+      if (!profile) return;
+      gameRows.forEach((r) => r.classList.toggle('selected-row', r.dataset.game === key));
+      document.getElementById('inspector-title').textContent = profile.title;
+      document.getElementById('inspector-short-name').textContent = profile.shortName;
+      document.getElementById('inspector-tag').textContent = profile.tag;
+      document.getElementById('inspector-engine-label').textContent = profile.engine;
+      document.getElementById('inspector-controls').textContent = profile.controls;
+      document.getElementById('inspector-tech').textContent = profile.tech;
+      document.getElementById('inspector-save').textContent = profile.save;
+      document.getElementById('inspector-launch-link').setAttribute('href', profile.href);
+    }
+
+    gameRows.forEach((row) => {
+      row.addEventListener('mouseenter', () => setActiveGame(row.dataset.game));
+      row.addEventListener('focusin', () => setActiveGame(row.dataset.game));
+      row.addEventListener('click', () => setActiveGame(row.dataset.game));
+    });
+
+    // 3. Cartridge Filter Tabs
+    const tabs = document.querySelectorAll('.arcade-tab');
+    tabs.forEach((tab) => {
+      tab.addEventListener('click', () => {
+        const filter = tab.dataset.filter;
+        tabs.forEach((t) => t.classList.toggle('active', t === tab));
+        gameRows.forEach((row) => {
+          const show = filter === 'all' || row.dataset.category === filter;
+          row.classList.toggle('hidden-row', !show);
+        });
+        if (filter === '3d') setActiveGame('tycoon');
+        if (filter === '2d') setActiveGame('arena');
+      });
+    });
+
+    // 4. CRT Scanline Toggle Button
+    const crtBtn = document.getElementById('btn-crt');
+    crtBtn.addEventListener('click', () => {
+      const enabled = document.body.classList.toggle('crt-on');
+      crtBtn.textContent = enabled ? 'CRT: ON' : 'CRT: OFF';
+    });
+
+    // 5. Retro Manual Modal
+    const modalEl = document.getElementById('info-modal');
+    const modalTitle = document.getElementById('modal-title');
+    const modalBody = document.getElementById('modal-body');
+    const modalClose = document.getElementById('modal-close');
+
+    document.querySelectorAll('[data-modal]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const profile = GAME_PROFILES[btn.dataset.modal];
+        if (!profile) return;
+        modalTitle.textContent = profile.notesTitle;
+        modalBody.innerHTML = profile.notes
+          .map((line, idx) => '<p><strong class="mono">0' + (idx + 1) + '.</strong> ' + line + '</p>')
+          .join('');
+        modalEl.classList.remove('hidden');
+      });
+    });
+
+    const closeModal = () => modalEl.classList.add('hidden');
+    modalClose.addEventListener('click', closeModal);
+    modalEl.addEventListener('click', (e) => {
+      if (e.target === modalEl) closeModal();
+    });
+    window.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && !modalEl.classList.contains('hidden')) closeModal();
+    });
+  </script>
 </body>
 </html>

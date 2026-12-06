@@ -26,6 +26,13 @@ app.use((req, res, next) => {
 });
 
 app.use(
+  '/Arena.io',
+  express.static(path.join(ROOT_DIR, 'Cyber Arena 2D'), {
+    extensions: ['html'],
+  })
+);
+
+app.use(
   express.static(ROOT_DIR, {
     extensions: ['html'],
     setHeaders: (res, filePath) => {
