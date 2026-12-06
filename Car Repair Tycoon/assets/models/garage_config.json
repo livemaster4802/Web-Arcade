@@ -63,6 +63,16 @@
       "color": "#38bdf8"
     },
     {
+      "id": "worker_agility",
+      "name": "Crew Agility & Turbo Tools",
+      "baseCost": 350,
+      "scale": 1.72,
+      "max": 10,
+      "x": -13,
+      "z": -4,
+      "color": "#06b6d4"
+    },
+    {
       "id": "unlock_bay2",
       "name": "Unlock Repair Bay #2",
       "baseCost": 650,

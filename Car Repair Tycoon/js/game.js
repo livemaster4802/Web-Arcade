@@ -18,12 +18,17 @@ class CarRepairTycoonGame {
 
     this.settings = {
       quality: 'AUTO', // AUTO | LOW | MEDIUM | HIGH
+      antialias: (!this.isMobile && !this.isSoftwareGl) ? 'MSAA' : 'OFF', // OFF | MSAA | SSAA
+      anisotropy: this.isSoftwareGl ? 1 : (this.isMobile ? 2 : 4), // 1 | 2 | 4 | 8 | 16
       shadows: !this.isMobile && !this.isSoftwareGl,
       volume: 0.8,
       muted: false,
       touchMode: 'AUTO', // AUTO | ON | OFF
-      camSens: 1.0
+      camSens: 1.0,
+      fov: 60, // Tuned for compact player scale (45..85)
+      timeOfDayMode: 'AUTO' // AUTO | DAWN | DAY | SUNSET | NIGHT
     };
+    this._activeHwAA = this.settings.antialias !== 'OFF';
 
     this.screenMode = 'LOADING'; // LOADING | MENU | PLAYING
     this.zenMode = false;
@@ -54,6 +59,7 @@ class CarRepairTycoonGame {
       upgrades: {
         wrench_upg: 1,
         ai_mech: 0,
+        worker_agility: 1,
         unlock_bay2: 0,
         unlock_bay3: 0,
         vip_showroom: 1
@@ -73,26 +79,31 @@ class CarRepairTycoonGame {
       yaw: Math.PI,
       targetYaw: Math.PI,
       grounded: true,
-      radius: 0.62,
-      height: 3.85,
+      modelScale: 0.64,
+      radius: 0.42,
+      height: 2.46,
       ridingCollider: null,
-      walkSpeed: 12.5,
+      ridingFerris: null,
+      sittingSeat: null,
+      seatCooldown: 0,
+      sitLockTimer: 0,
+      walkSpeed: 10.5,
       sprintMult: 1.38,
-      jumpForce: 15.0,
+      jumpForce: 13.8,
       walkCycle: 0
     };
 
     this.cam = {
       yaw: 0,
-      pitch: 0.42,
-      distance: 13.5,
+      pitch: 0.38,
+      distance: 9.6,
       curYaw: 0,
-      curPitch: 0.42,
-      curDist: 13.5,
+      curPitch: 0.38,
+      curDist: 9.6,
       targetX: 0,
-      targetY: 2.8,
+      targetY: 1.85,
       targetZ: 10,
-      fov: 52,
+      fov: 60,
       pointerId: null,
       lastX: 0,
       lastY: 0,
@@ -116,12 +127,14 @@ class CarRepairTycoonGame {
       jumpHeld: false,
       activeTouches: new Map(),
       pinchStartDist: 0,
-      pinchStartCamDist: 13.5,
+      pinchStartCamDist: 9.6,
       metrics: null
     };
 
     this.keys = {};
     this.bays = [];
+    this.departingCars = [];
+    this._nextApproachDir = 'east';
     this.workers = [];
     this.staticColliders = [];
     this.dynamicColliders = [];
@@ -141,6 +154,7 @@ class CarRepairTycoonGame {
     // Shared car material pool (prevents shader recompilation & GC spikes on spawn)
     this.sharedCarMats = null;
     this.carBodyMatCache = new Map();
+    this._lampGeos = null;
 
     // Cached DOM refs & dirty-check state (zero unnecessary DOM writes in render loop)
     this.dom = {};
@@ -153,12 +167,19 @@ class CarRepairTycoonGame {
       comboText: '',
       statusText: '',
       nearKiosk: false,
+      contextBtnText: '',
+      contextBtnVisible: false,
       affordableCount: -1
     };
 
     this.MAX_PARTICLES = 72;
     this.particlePool = [];
     this.particleCursor = 0;
+
+    this.MAX_SMOKE = 54;
+    this.smokePool = [];
+    this.smokeCursor = 0;
+    this.instancedSmoke = null;
 
     this.raycaster = new THREE.Raycaster();
     this.mouse = new THREE.Vector2();
@@ -191,16 +212,16 @@ class CarRepairTycoonGame {
       'loader-status', 'loader-percent', 'main-menu', 'menu-save-banner',
       'menu-save-info', 'btn-play', 'btn-menu-avatar', 'btn-menu-settings',
       'btn-menu-reset', 'settings-modal', 'btn-close-settings', 'btn-settings-done',
-      'set-quality-hint', 'set-shadows', 'set-volume', 'set-volume-label',
-      'set-mute', 'set-cam-sens', 'set-cam-sens-label', 'game-topbar',
+      'set-quality-hint', 'set-aa-hint', 'set-aniso-hint', 'set-time-hint', 'set-shadows', 'set-volume',
+      'set-volume-label', 'set-mute', 'set-cam-sens', 'set-cam-sens-label', 'set-fov', 'set-fov-label', 'game-topbar',
       'btn-hud-menu', 'btn-hud-upgrades', 'hud-upg-count', 'btn-hud-avatar',
       'btn-hud-settings', 'btn-hud-audio', 'ico-sound-on', 'ico-sound-off',
       'btn-hud-zen', 'btn-show-hud', 'ui-cash', 'ui-auto', 'ui-fixed',
-      'hud-perf', 'context-bar', 'hud-bay-status', 'btn-context-open',
-      'repair-hud', 'hud-car-name', 'hud-combo', 'hud-car-reward',
+      'hud-clock', 'hud-perf', 'context-bar', 'hud-bay-status', 'btn-context-open',
+      'repair-hud', 'hud-car-name', 'hud-crash-tag', 'hud-combo', 'hud-car-reward',
       'hud-car-bar', 'hud-parts-row', 'btn-quick-wrench', 'touch-controls',
       'touch-joystick-zone', 'joystick-base', 'joystick-knob', 'touch-jump-btn',
-      'avatar-modal', 'btn-close-avatar', 'face-swatches', 'btn-save-avatar',
+      'avatar-modal', 'btn-close-avatar', 'face-swatches',
       'upgrade-modal', 'btn-close-upgrades', 'upgrade-cash', 'upgrade-pwr',
       'upgrade-dps', 'upgrade-list', 'toast-container'
     ];
@@ -208,6 +229,7 @@ class CarRepairTycoonGame {
       this.dom[id] = document.getElementById(id);
     });
     this.dom.partSegs = Array.from(document.querySelectorAll('#hud-parts-row .part-seg'));
+    this._carUidCounter = 1;
   }
 
   _updateLoader(pct, text) {
@@ -228,19 +250,27 @@ class CarRepairTycoonGame {
       this._syncAudioButtons();
 
       await this.resources.loadAll(
-        this.renderer.capabilities.getMaxAnisotropy(),
+        this._getEffectiveAnisotropy(),
         (pct, msg) => this._updateLoader(15 + Math.round(pct * 0.72), msg)
       );
 
-      this._updateLoader(90, 'Building 3D Garage & Hydraulic Bays...');
+      this._updateLoader(88, 'Building 3D Garage & Living City...');
       this._initSharedCarMaterials();
       this._buildGarageEnvironment();
+      if (typeof CityWorld !== 'undefined') {
+        this.cityWorld = new CityWorld(this);
+        this.cityWorld.build();
+        this._applyTimeOfDayMode(this.settings.timeOfDayMode || 'AUTO');
+      }
       this._buildBlockyMechanic();
       this._setupBays();
       this._setupUpgradeTerminal();
       this._setupUpgradeUI();
       this._syncWorkers();
       this._initParticlePool();
+      this._initSmokePool();
+      this._applyAnisotropy(this.settings.anisotropy);
+      this._applyAntiAliasing(this.settings.antialias);
       this._setupAvatarEditorUI();
       this._setupEvents();
       this._setupTouchControls();
@@ -301,28 +331,32 @@ class CarRepairTycoonGame {
     }
   }
 
-  _setupScene() {
+  _mountRenderer(wantHwAA) {
     const container = this.dom['game-container'];
-    this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(0x5b9be8);
-    this.scene.fog = new THREE.Fog(0x5b9be8, 44, 115);
+    if (this.renderer) {
+      try {
+        if (this.renderer.domElement && this.renderer.domElement.parentNode === container) {
+          container.removeChild(this.renderer.domElement);
+        }
+        this.renderer.dispose();
+      } catch (e) {}
+    }
 
-    this.camera = new THREE.PerspectiveCamera(52, window.innerWidth / window.innerHeight, 0.25, 130);
-
+    this._activeHwAA = !!wantHwAA;
     this.renderer = new THREE.WebGLRenderer({
-      antialias: !this.isMobile && !this.isSoftwareGl,
+      antialias: this._activeHwAA,
       powerPreference: 'high-performance'
     });
     this.basePixelRatio = this.isSoftwareGl
       ? 1.0
       : Math.min(window.devicePixelRatio || 1, this.isMobile ? 1.25 : 1.75);
-    this._applyRenderScale(this.perf.renderScale);
 
     this.renderer.outputEncoding = THREE.sRGBEncoding;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.08;
     this.renderer.shadowMap.enabled = this.settings.shadows;
     this.renderer.shadowMap.type = this.isMobile ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
+    this._applyRenderScale(this.perf.renderScale);
     container.appendChild(this.renderer.domElement);
 
     // WebGL context loss safety
@@ -334,10 +368,22 @@ class CarRepairTycoonGame {
       this.contextLost = false;
       this.clock.getDelta();
     });
+  }
 
-    // Balanced 3-point workshop lighting (warm key + cool sky/ground fill + subtle rim)
+  _setupScene() {
+    this.scene = new THREE.Scene();
+    this.scene.background = new THREE.Color(0x5b9be8);
+    this.scene.fog = new THREE.Fog(0x5b9be8, 95, 260);
+
+    const initialFov = this.settings.fov || 60;
+    this.cam.fov = initialFov;
+    this.camera = new THREE.PerspectiveCamera(initialFov, window.innerWidth / window.innerHeight, 0.2, 420);
+    this._mountRenderer(this.settings.antialias !== 'OFF');
+
+    // Balanced 3-point workshop + dynamic celestial lighting (updated by CityWorld day/night cycle)
     const hemi = new THREE.HemisphereLight(0xdbeafe, 0x2a3342, 0.85);
     this.scene.add(hemi);
+    this.hemiLight = hemi;
 
     const sun = new THREE.DirectionalLight(0xfff5e0, 1.05);
     sun.position.set(16, 30, 18);
@@ -346,21 +392,138 @@ class CarRepairTycoonGame {
     sun.shadow.mapSize.height = this.isMobile ? 512 : 1024;
     sun.shadow.bias = -0.0004;
     sun.shadow.normalBias = 0.02;
-    const d = 26;
+    const d = 32;
     sun.shadow.camera.left = -d;
     sun.shadow.camera.right = d;
     sun.shadow.camera.top = d;
     sun.shadow.camera.bottom = -d;
     sun.shadow.camera.near = 2;
-    sun.shadow.camera.far = 70;
+    sun.shadow.camera.far = 90;
     this.scene.add(sun);
+    this.sunLight = sun;
 
     const rim = new THREE.DirectionalLight(0x93c5fd, 0.32);
     rim.position.set(-20, 14, -18);
     this.scene.add(rim);
+    this.rimLight = rim;
+  }
+
+  _createDamageTex(size, drawFn, rx = 1, ry = 1) {
+    const canvas = document.createElement('canvas');
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext('2d');
+    drawFn(ctx, size, size);
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.encoding = THREE.sRGBEncoding;
+    tex.flipY = false;
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(rx, ry);
+    tex.magFilter = THREE.NearestFilter;
+    tex.minFilter = THREE.LinearMipmapLinearFilter;
+    tex.generateMipmaps = true;
+    tex.anisotropy = this._getEffectiveAnisotropy();
+    tex.needsUpdate = true;
+    return tex;
   }
 
   _initSharedCarMaterials() {
+    // Procedural per-type damage textures (scratched crash primer, cracked windshield, worn tires, shattered lamps)
+    const scratchTex = this._createDamageTex(64, (ctx, w, h) => {
+      ctx.fillStyle = '#475569';
+      ctx.fillRect(0, 0, w, h);
+      // Dark scuff blotches & exposed primer patches
+      for (let i = 0; i < 28; i++) {
+        ctx.fillStyle = i % 3 === 0 ? '#1e293b' : (i % 3 === 1 ? '#64748b' : '#334155');
+        ctx.fillRect((i * 19) % w, (i * 29) % h, 8 + (i % 9), 5 + (i % 7));
+      }
+      // Sharp metallic scrape gouges
+      ctx.strokeStyle = '#cbd5e1';
+      ctx.lineWidth = 1.4;
+      for (let i = 0; i < 16; i++) {
+        const sx = (i * 17) % w;
+        const sy = (i * 23) % h;
+        ctx.beginPath();
+        ctx.moveTo(sx, sy);
+        ctx.lineTo(sx + 10 + (i % 10), sy + (i % 2 === 0 ? 4 : -5));
+        ctx.stroke();
+      }
+      ctx.strokeStyle = '#0f172a';
+      ctx.lineWidth = 1.2;
+      for (let i = 0; i < 10; i++) {
+        const sx = (i * 21 + 5) % w;
+        const sy = (i * 13 + 7) % h;
+        ctx.beginPath();
+        ctx.moveTo(sx, sy);
+        ctx.lineTo(sx + 12, sy + 5);
+        ctx.stroke();
+      }
+    }, 2, 2);
+
+    const crackedGlassTex = this._createDamageTex(64, (ctx, w, h) => {
+      ctx.fillStyle = '#334155';
+      ctx.fillRect(0, 0, w, h);
+      // Dusty translucent sheen
+      ctx.fillStyle = 'rgba(148, 163, 184, 0.35)';
+      ctx.fillRect(0, 0, w, h);
+      // Radial spiderweb impact cracks
+      const cx = w * 0.42;
+      const cy = h * 0.48;
+      ctx.strokeStyle = '#f8fafc';
+      ctx.lineWidth = 1.2;
+      for (let i = 0; i < 11; i++) {
+        const a = (i / 11) * Math.PI * 2 + (i % 2) * 0.14;
+        ctx.beginPath();
+        ctx.moveTo(cx, cy);
+        ctx.lineTo(cx + Math.cos(a) * 34, cy + Math.sin(a) * 34);
+        ctx.stroke();
+      }
+      [7, 15, 24].forEach((r) => {
+        ctx.beginPath();
+        ctx.arc(cx, cy, r, 0, Math.PI * 2);
+        ctx.stroke();
+      });
+      // Impact bullseye
+      ctx.fillStyle = '#e2e8f0';
+      ctx.beginPath();
+      ctx.arc(cx, cy, 3.2, 0, Math.PI * 2);
+      ctx.fill();
+    }, 1, 1);
+
+    const wornTireTex = this._createDamageTex(64, (ctx, w, h) => {
+      ctx.fillStyle = '#3f362e';
+      ctx.fillRect(0, 0, w, h);
+      for (let y = 0; y < h; y += 8) {
+        ctx.fillStyle = y % 16 === 0 ? '#27201b' : '#574a3e';
+        ctx.fillRect(0, y, w, 4);
+      }
+      // Muddy scuffs & frayed rubber streaks
+      ctx.fillStyle = '#78624c';
+      for (let i = 0; i < 20; i++) {
+        ctx.fillRect((i * 13) % w, (i * 19) % h, 9, 4);
+      }
+    }, 1, 2);
+
+    const brokenLightTex = this._createDamageTex(32, (ctx, w, h) => {
+      ctx.fillStyle = '#1e293b';
+      ctx.fillRect(0, 0, w, h);
+      ctx.strokeStyle = '#94a3b8';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(3, 5); ctx.lineTo(16, 16); ctx.lineTo(29, 10);
+      ctx.moveTo(16, 16); ctx.lineTo(8, 28);
+      ctx.moveTo(16, 16); ctx.lineTo(25, 27);
+      ctx.stroke();
+    }, 1, 1);
+
+    const rustMat = new THREE.MeshLambertMaterial({ map: this.resources.textures.rust });
+    const rustHoverMat = new THREE.MeshLambertMaterial({
+      map: this.resources.textures.rust,
+      emissive: new THREE.Color(0xf59e0b),
+      emissiveIntensity: 0.48
+    });
+
     this.sharedCarMats = {
       carbon: new THREE.MeshLambertMaterial({ map: this.resources.textures.carbonFiber }),
       trimDark: new THREE.MeshLambertMaterial({
@@ -376,11 +539,39 @@ class CarRepairTycoonGame {
         map: this.resources.textures.diamondPlate
       }),
       engine: new THREE.MeshLambertMaterial({ map: this.resources.textures.engineBlock }),
-      damaged: new THREE.MeshLambertMaterial({ map: this.resources.textures.rust }),
-      damagedHover: new THREE.MeshLambertMaterial({
-        map: this.resources.textures.rust,
+      damaged: rustMat,
+      damagedHover: rustHoverMat,
+      damagedRust: rustMat,
+      damagedRustHover: rustHoverMat,
+      damagedScratched: new THREE.MeshLambertMaterial({ map: scratchTex }),
+      damagedScratchedHover: new THREE.MeshLambertMaterial({
+        map: scratchTex,
         emissive: new THREE.Color(0xf59e0b),
         emissiveIntensity: 0.48
+      }),
+      damagedCrackedGlass: new THREE.MeshLambertMaterial({
+        map: crackedGlassTex,
+        transparent: true,
+        opacity: 0.88
+      }),
+      damagedCrackedGlassHover: new THREE.MeshLambertMaterial({
+        map: crackedGlassTex,
+        transparent: true,
+        opacity: 0.94,
+        emissive: new THREE.Color(0xf59e0b),
+        emissiveIntensity: 0.52
+      }),
+      damagedTire: new THREE.MeshLambertMaterial({ map: wornTireTex }),
+      damagedTireHover: new THREE.MeshLambertMaterial({
+        map: wornTireTex,
+        emissive: new THREE.Color(0xf59e0b),
+        emissiveIntensity: 0.48
+      }),
+      damagedLight: new THREE.MeshLambertMaterial({ map: brokenLightTex }),
+      damagedLightHover: new THREE.MeshLambertMaterial({
+        map: brokenLightTex,
+        emissive: new THREE.Color(0xf59e0b),
+        emissiveIntensity: 0.58
       }),
       cleanTire: new THREE.MeshLambertMaterial({ map: this.resources.textures.tireTread }),
       glass: new THREE.MeshLambertMaterial({
@@ -398,7 +589,15 @@ class CarRepairTycoonGame {
         color: 0xef4444,
         emissive: 0xdc2626,
         emissiveIntensity: 0.82
-      })
+      }),
+      hazardOn: new THREE.MeshBasicMaterial({ color: 0xfde047 }),
+      hazardOff: new THREE.MeshLambertMaterial({ color: 0x78350f }),
+      reverseOn: new THREE.MeshBasicMaterial({ color: 0xf8fafc }),
+      reverseOff: new THREE.MeshLambertMaterial({ color: 0x64748b })
+    };
+    this._lampGeos = {
+      hazard: new THREE.BoxGeometry(0.24, 0.14, 0.16),
+      reverse: new THREE.BoxGeometry(0.26, 0.13, 0.10)
     };
   }
 
@@ -417,8 +616,13 @@ class CarRepairTycoonGame {
 
   _applyRenderScale(scale) {
     this.perf.renderScale = Math.max(this.perf.minScale, Math.min(this.perf.maxScale, scale));
-    this.renderer.setPixelRatio(this.basePixelRatio * this.perf.renderScale);
-    this.renderer.setSize(window.innerWidth, window.innerHeight, false);
+    const aaBoost = this.settings.antialias === 'SSAA' ? (this.isSoftwareGl ? 1.12 : 1.25) : 1.0;
+    const maxCap = this.isSoftwareGl ? 1.15 : 2.25;
+    const finalRatio = Math.min(maxCap, this.basePixelRatio * this.perf.renderScale * aaBoost);
+    if (this.renderer) {
+      this.renderer.setPixelRatio(finalRatio);
+      this.renderer.setSize(window.innerWidth, window.innerHeight, false);
+    }
   }
 
   _loadSettings() {
@@ -429,11 +633,117 @@ class CarRepairTycoonGame {
       this.settings.volume = Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : 0.8;
       const sens = Number(this.settings.camSens);
       this.settings.camSens = Number.isFinite(sens) ? Math.max(0.5, Math.min(1.8, sens)) : 1.0;
+      const fov = Number(this.settings.fov);
+      this.settings.fov = Number.isFinite(fov) ? Math.round(Math.max(45, Math.min(85, fov))) : 60;
+      this.cam.fov = this.settings.fov;
+      if (!['OFF', 'MSAA', 'SSAA'].includes(this.settings.antialias)) {
+        this.settings.antialias = (!this.isMobile && !this.isSoftwareGl) ? 'MSAA' : 'OFF';
+      }
+      const aniso = Number(this.settings.anisotropy);
+      this.settings.anisotropy = [1, 2, 4, 8, 16].includes(aniso)
+        ? aniso
+        : (this.isSoftwareGl ? 1 : (this.isMobile ? 2 : 4));
+      this._activeHwAA = this.settings.antialias !== 'OFF';
+      if (!['AUTO', 'DAWN', 'DAY', 'SUNSET', 'NIGHT'].includes(this.settings.timeOfDayMode)) {
+        this.settings.timeOfDayMode = 'AUTO';
+      }
     } catch (e) {}
   }
 
   _saveSettings() {
     try { localStorage.setItem(this.SETTINGS_KEY, JSON.stringify(this.settings)); } catch (e) {}
+  }
+
+  _getMaxHardwareAnisotropy() {
+    return this.renderer ? Math.max(1, this.renderer.capabilities.getMaxAnisotropy() || 1) : 16;
+  }
+
+  _getEffectiveAnisotropy() {
+    return Math.max(1, Math.min(this._getMaxHardwareAnisotropy(), Number(this.settings.anisotropy) || 1));
+  }
+
+  _applyAnisotropy(level) {
+    const parsed = Number(level);
+    this.settings.anisotropy = [1, 2, 4, 8, 16].includes(parsed) ? parsed : 4;
+    const maxHw = this._getMaxHardwareAnisotropy();
+    const effective = Math.max(1, Math.min(maxHw, this.settings.anisotropy));
+
+    const updateTex = (tex, isFace = false) => {
+      if (!tex || isFace) return;
+      if (tex.generateMipmaps === false && tex.minFilter === THREE.NearestFilter) return;
+      tex.anisotropy = effective;
+      tex.needsUpdate = true;
+    };
+
+    if (this.resources && this.resources.textures) {
+      for (const [key, tex] of Object.entries(this.resources.textures)) {
+        updateTex(tex, key === 'face' || key.startsWith('face_'));
+      }
+    }
+
+    if (this.scene) {
+      this.scene.traverse((obj) => {
+        if (!obj.isMesh || !obj.material) return;
+        const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+        mats.forEach((m) => {
+          if (m.map) updateTex(m.map, false);
+          if (m.emissiveMap) updateTex(m.emissiveMap, false);
+        });
+      });
+    }
+
+    if (this.dom['set-aniso-hint']) {
+      this.dom['set-aniso-hint'].textContent =
+        this.settings.anisotropy > maxHw
+          ? `${effective}x (GPU Max)`
+          : (effective === 1 ? '1x · Off' : `${effective}x`);
+    }
+    this._syncSettingsUI();
+  }
+
+  _applyAntiAliasing(mode) {
+    const nextMode = ['OFF', 'MSAA', 'SSAA'].includes(mode) ? mode : 'MSAA';
+    this.settings.antialias = nextMode;
+    const wantHwAA = nextMode !== 'OFF';
+
+    if (this.renderer && this._activeHwAA !== wantHwAA) {
+      this._mountRenderer(wantHwAA);
+      // Re-mark textures & materials for the new WebGL context
+      this._applyAnisotropy(this.settings.anisotropy);
+      if (this.scene) {
+        this.scene.traverse((obj) => {
+          if (obj.isMesh && obj.material) {
+            const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+            mats.forEach((m) => {
+              if (m.map) m.map.needsUpdate = true;
+              if (m.emissiveMap) m.emissiveMap.needsUpdate = true;
+              m.needsUpdate = true;
+            });
+          }
+        });
+      }
+      if (this.instancedParticles) {
+        this.instancedParticles.instanceMatrix.needsUpdate = true;
+      }
+      if (this.instancedSmoke) {
+        this.instancedSmoke.instanceMatrix.needsUpdate = true;
+      }
+      if (!this.isSoftwareGl && this.scene && this.camera) {
+        this.renderer.compile(this.scene, this.camera);
+      }
+    } else {
+      this._applyRenderScale(this.perf.renderScale);
+    }
+
+    if (this.dom['set-aa-hint']) {
+      const labels = {
+        OFF: 'Off · 1.0x',
+        MSAA: 'MSAA · Hardware',
+        SSAA: 'Ultra · MSAA + 1.25x'
+      };
+      this.dom['set-aa-hint'].textContent = labels[nextMode] || nextMode;
+    }
+    this._syncSettingsUI();
   }
 
   _applyQualityMode(mode) {
@@ -447,13 +757,27 @@ class CarRepairTycoonGame {
     this._syncSettingsUI();
   }
 
+  _applyTimeOfDayMode(mode) {
+    const valid = ['AUTO', 'DAWN', 'DAY', 'SUNSET', 'NIGHT'];
+    const nextMode = valid.includes(mode) ? mode : 'AUTO';
+    this.settings.timeOfDayMode = nextMode;
+    if (this.cityWorld) {
+      this.cityWorld.setCycleMode(nextMode);
+    }
+    if (this.dom['set-time-hint']) {
+      const labels = { AUTO: 'Live Cycle', DAWN: 'Sunrise', DAY: 'Noon', SUNSET: 'Golden Hour', NIGHT: 'Starry Night' };
+      this.dom['set-time-hint'].textContent = labels[nextMode] || nextMode;
+    }
+    this._syncSettingsUI();
+  }
+
   _applyShadows(on) {
     this.settings.shadows = !!on;
     this.renderer.shadowMap.enabled = this.settings.shadows;
+    if (this.sunLight) {
+      this.sunLight.castShadow = this.settings.shadows;
+    }
     this.scene.traverse((obj) => {
-      if (obj.isDirectionalLight && obj.shadow && obj.shadow.camera.far === 70) {
-        obj.castShadow = this.settings.shadows;
-      }
       if (obj.isMesh && obj.material) {
         const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
         mats.forEach((m) => { m.needsUpdate = true; });
@@ -473,6 +797,15 @@ class CarRepairTycoonGame {
     document.querySelectorAll('#graphics-quality button').forEach((b) => {
       b.classList.toggle('active', b.dataset.val === this.perf.mode);
     });
+    document.querySelectorAll('#antialias-group button').forEach((b) => {
+      b.classList.toggle('active', b.dataset.val === this.settings.antialias);
+    });
+    document.querySelectorAll('#anisotropy-group button').forEach((b) => {
+      b.classList.toggle('active', Number(b.dataset.val) === Number(this.settings.anisotropy));
+    });
+    document.querySelectorAll('#time-of-day-group button').forEach((b) => {
+      b.classList.toggle('active', b.dataset.val === (this.settings.timeOfDayMode || 'AUTO'));
+    });
     document.querySelectorAll('#touch-mode-group button').forEach((b) => {
       b.classList.toggle('active', b.dataset.val === this.settings.touchMode);
     });
@@ -484,6 +817,10 @@ class CarRepairTycoonGame {
     if (this.dom['set-cam-sens']) this.dom['set-cam-sens'].value = Math.round(this.settings.camSens * 100);
     if (this.dom['set-cam-sens-label']) {
       this.dom['set-cam-sens-label'].textContent = `${this.settings.camSens.toFixed(1)}x`;
+    }
+    if (this.dom['set-fov']) this.dom['set-fov'].value = Math.round(this.settings.fov || 60);
+    if (this.dom['set-fov-label']) {
+      this.dom['set-fov-label'].textContent = `${Math.round(this.settings.fov || 60)}°`;
     }
   }
 
@@ -546,7 +883,7 @@ class CarRepairTycoonGame {
     tex.wrapT = THREE.RepeatWrapping;
     tex.repeat.set(repeatX, repeatY);
     if (this.renderer) {
-      tex.anisotropy = Math.min(4, this.renderer.capabilities.getMaxAnisotropy());
+      tex.anisotropy = this._getEffectiveAnisotropy();
     }
     tex.needsUpdate = true;
     return tex;
@@ -682,26 +1019,26 @@ class CarRepairTycoonGame {
     };
 
     // ---------------------------------------------------------
-    // 2. EXTERIOR FORECOURT, ASPHALT DRIVEWAY & PERIMETER
+    // 2. EXTERIOR FORECOURT, ASPHALT DRIVEWAY (meets City Main Boulevard cleanly at Z = 29)
     // ---------------------------------------------------------
     const outerGround = addPart(
       envRoot,
-      new THREE.BoxGeometry(150, 0.8, 140),
+      new THREE.BoxGeometry(47.2, 0.8, 14.2),
       mats.asphalt,
-      -3, -0.52, 12,
+      -3, -0.52, 22,
       false, true
     );
     outerGround.name = 'ExteriorTarmac';
 
-    // Concrete apron border & curb flanking the front entrance
+    // Concrete apron border & curb flanking the front entrance up to Main Boulevard
     addPart(envRoot, new THREE.BoxGeometry(47.2, 0.24, 1.2), mats.curb, -3, -0.08, 15.4, false, true);
-    addPart(envRoot, new THREE.BoxGeometry(1.1, 0.35, 28), mats.curb, -26.4, 0.05, 29, true, true);
-    addPart(envRoot, new THREE.BoxGeometry(1.1, 0.35, 28), mats.curb, 20.4, 0.05, 29, true, true);
+    addPart(envRoot, new THREE.BoxGeometry(1.1, 0.28, 14.0), mats.curb, -26.4, 0.02, 22, true, true);
+    addPart(envRoot, new THREE.BoxGeometry(1.1, 0.28, 14.0), mats.curb, 20.4, 0.02, 22, true, true);
 
     // Painted approach lane dividers & directional entry pads outside each bay (x = -3.5, 4.5, 12.5)
     const laneDivX = [-7.5, 0.5, 8.5, 16.5];
     laneDivX.forEach((lx) => {
-      for (let dz = 17.5; dz <= 33.5; dz += 4.0) {
+      for (let dz = 17.5; dz <= 27.5; dz += 4.0) {
         addPart(envRoot, new THREE.BoxGeometry(0.22, 0.02, 2.1), mats.lanePaint, lx, -0.1, dz, false, false);
       }
     });
@@ -1210,47 +1547,52 @@ class CarRepairTycoonGame {
     const leftLegPivot = createLimbPivot('Leg_Left_Player1Mtl_0', 0.96);
     const rightLegPivot = createLimbPivot('Leg_Right_Player1Mtl_0', 0.96);
 
-    let baseTex = null;
     rigRoot.traverse((c) => {
       if (c.isMesh) {
         c.castShadow = true;
-        if (c.material && c.material.map && !baseTex) {
-          baseTex = c.material.map;
-          baseTex.encoding = THREE.sRGBEncoding;
-          baseTex.needsUpdate = true;
-        }
+        c.receiveShadow = true;
       }
     });
 
     const partMeshes = {
-      head: rigRoot.getObjectByName('Head_Player1Mtl_0'),
-      torso: rigRoot.getObjectByName('Torso_Player1Mtl_0'),
-      lArm: rigRoot.getObjectByName('Arm_Left_Player1Mtl_0'),
-      rArm: rigRoot.getObjectByName('Arm_Right_Player1Mtl_0'),
-      lLeg: rigRoot.getObjectByName('Leg_Left_Player1Mtl_0'),
-      rLeg: rigRoot.getObjectByName('Leg_Right_Player1Mtl_0')
+      head: rigRoot.getObjectByName('Head_Player1Mtl_0') || rigRoot.getObjectByName('Head'),
+      torso: rigRoot.getObjectByName('Torso_Player1Mtl_0') || rigRoot.getObjectByName('Torso'),
+      lArm: rigRoot.getObjectByName('Arm_Left_Player1Mtl_0') || rigRoot.getObjectByName('Arm_Left'),
+      rArm: rigRoot.getObjectByName('Arm_Right_Player1Mtl_0') || rigRoot.getObjectByName('Arm_Right'),
+      lLeg: rigRoot.getObjectByName('Leg_Left_Player1Mtl_0') || rigRoot.getObjectByName('Leg_Left'),
+      rLeg: rigRoot.getObjectByName('Leg_Right_Player1Mtl_0') || rigRoot.getObjectByName('Leg_Right')
     };
 
+    // Note: player.glb's embedded body.png has baked flat yellow/blue/green UV regions,
+    // which would multiply and corrupt material.color if assigned as material.map.
+    // Using untextured Lambert materials with sRGB-to-linear conversion avoids double-gamma
+    // washout under Three.js r128's sRGBEncoding output pipeline.
     const mats = {
-      head: new THREE.MeshLambertMaterial({ color: 0xffffff, map: baseTex }),
-      torso: new THREE.MeshLambertMaterial({ color: 0xffffff, map: baseTex }),
-      arms: new THREE.MeshLambertMaterial({ color: 0xffffff, map: baseTex }),
-      legs: new THREE.MeshLambertMaterial({ color: 0xffffff, map: baseTex })
+      head: new THREE.MeshLambertMaterial({ color: 0xffffff }),
+      torso: new THREE.MeshLambertMaterial({ color: 0xffffff }),
+      arms: new THREE.MeshLambertMaterial({ color: 0xffffff }),
+      legs: new THREE.MeshLambertMaterial({ color: 0xffffff })
     };
 
-    if (partMeshes.head) partMeshes.head.material = mats.head;
-    if (partMeshes.torso) partMeshes.torso.material = mats.torso;
-    if (partMeshes.lArm) partMeshes.lArm.material = mats.arms;
-    if (partMeshes.rArm) partMeshes.rArm.material = mats.arms;
-    if (partMeshes.lLeg) partMeshes.lLeg.material = mats.legs;
-    if (partMeshes.rLeg) partMeshes.rLeg.material = mats.legs;
+    const assignPartMat = (node, mat) => {
+      if (!node) return;
+      if (node.isMesh) node.material = mat;
+      node.traverse((c) => {
+        if (c.isMesh) c.material = mat;
+      });
+    };
 
-    if (customColors) {
-      if (customColors.head) mats.head.color.set(customColors.head);
-      if (customColors.torso) mats.torso.color.set(customColors.torso);
-      if (customColors.arms) mats.arms.color.set(customColors.arms);
-      if (customColors.legs) mats.legs.color.set(customColors.legs);
-    }
+    assignPartMat(partMeshes.head, mats.head);
+    assignPartMat(partMeshes.torso, mats.torso);
+    assignPartMat(partMeshes.lArm, mats.arms);
+    assignPartMat(partMeshes.rArm, mats.arms);
+    assignPartMat(partMeshes.lLeg, mats.legs);
+    assignPartMat(partMeshes.rLeg, mats.legs);
+
+    this._setSRGBColor(mats.head, (customColors && customColors.head) || '#f5cd30');
+    this._setSRGBColor(mats.torso, (customColors && customColors.torso) || '#0284c7');
+    this._setSRGBColor(mats.arms, (customColors && customColors.arms) || '#f5cd30');
+    this._setSRGBColor(mats.legs, (customColors && customColors.legs) || '#1e293b');
 
     if (partMeshes.head) {
       const curvedFace = this._createCurvedHeadFaceMesh(partMeshes.head, faceId || 'smile');
@@ -1262,13 +1604,31 @@ class CarRepairTycoonGame {
     return { rigRoot, mats, leftArmPivot, rightArmPivot, leftLegPivot, rightLegPivot };
   }
 
+  _setSRGBColor(material, hex) {
+    if (!material || !hex) return;
+    material.color.set(hex);
+    if (typeof material.color.convertSRGBToLinear === 'function') {
+      material.color.convertSRGBToLinear();
+    }
+    material.needsUpdate = true;
+  }
+
+  _applyAvatarColors() {
+    if (!this.avatarMats || !this.state.avatar) return;
+    ['head', 'torso', 'arms', 'legs'].forEach((part) => {
+      const hex = this.state.avatar[part];
+      if (hex && this.avatarMats[part]) {
+        this._setSRGBColor(this.avatarMats[part], hex);
+      }
+    });
+  }
+
   _buildBlockyMechanic() {
     this.avatarGroup = new THREE.Group();
 
     const playerGLB = this.resources.cloneGLB('player.glb');
     if (playerGLB) {
-      const customOutfit = this.state.avatar && this.state.avatar.customized ? this.state.avatar : null;
-      const rig = this._setupNoobCharacterRig(playerGLB, customOutfit, this.state.avatar.face || 'smile');
+      const rig = this._setupNoobCharacterRig(playerGLB, this.state.avatar, this.state.avatar.face || 'smile');
       this.avatarMats = rig.mats;
       this.leftArmPivot = rig.leftArmPivot;
       this.rightArmPivot = rig.rightArmPivot;
@@ -1278,9 +1638,9 @@ class CarRepairTycoonGame {
     } else {
       this.avatarMats = {
         head: new THREE.MeshLambertMaterial({ color: this.state.avatar.head }),
-        torso: new THREE.MeshLambertMaterial({ color: this.state.avatar.torso, map: this.resources.textures.uniform }),
+        torso: new THREE.MeshLambertMaterial({ color: this.state.avatar.torso }),
         arms: new THREE.MeshLambertMaterial({ color: this.state.avatar.arms }),
-        legs: new THREE.MeshLambertMaterial({ color: this.state.avatar.legs, map: this.resources.textures.uniform })
+        legs: new THREE.MeshLambertMaterial({ color: this.state.avatar.legs })
       };
       const torso = new THREE.Mesh(new THREE.BoxGeometry(1.5, 1.6, 0.8), this.avatarMats.torso);
       torso.position.y = 2.2;
@@ -1291,6 +1651,8 @@ class CarRepairTycoonGame {
       this.rightLegPivot = new THREE.Group();
     }
 
+    this._applyAvatarColors();
+    this.avatarGroup.scale.setScalar(this.player.modelScale);
     this.avatarGroup.position.copy(this.player.pos);
     this.scene.add(this.avatarGroup);
   }
@@ -1361,6 +1723,12 @@ class CarRepairTycoonGame {
         carZ: 14,
         prevLiftY: 0.2,
         prevCarZ: 14,
+        carWorldX: xPos,
+        carWorldY: 0.2,
+        carWorldZ: -5,
+        carYaw: Math.PI,
+        prevCarWorldX: xPos,
+        prevCarWorldZ: -5,
         colliders: {
           leftRail: makeSlot(`Bay${idx}_LeftRail`),
           rightRail: makeSlot(`Bay${idx}_RightRail`),
@@ -1371,7 +1739,7 @@ class CarRepairTycoonGame {
       this.bays.push(bay);
 
       if (unlocked) {
-        this._spawnCarInBay(bay);
+        this._spawnCarInBay(bay, true);
       } else {
         beaconMat.color.setHex(0x334155);
       }
@@ -1387,12 +1755,510 @@ class CarRepairTycoonGame {
     else bay.beaconMat.color.setHex(0x38bdf8);
   }
 
-  _spawnCarInBay(bay) {
+  _carRoadYForZ(z) {
+    if (z >= 15.5) return -0.04;
+    if (z >= 12.0) {
+      const t = (15.5 - z) / 3.5;
+      return -0.04 + t * 0.04;
+    }
+    if (z >= 1.5) return 0.0;
+    const t = Math.max(0, Math.min(1, (1.5 - z) / 6.5));
+    return t * 0.2;
+  }
+
+  _compileCarRoute(points, reverse = false) {
+    const segs = [];
+    let total = 0;
+    for (let i = 0; i < points.length - 1; i++) {
+      const a = points[i];
+      const b = points[i + 1];
+      const dx = b.x - a.x;
+      const dz = b.z - a.z;
+      const len = Math.hypot(dx, dz);
+      if (len < 1e-4) continue;
+      const yaw = reverse ? Math.atan2(-dx, -dz) : Math.atan2(dx, dz);
+      segs.push({
+        ax: a.x,
+        az: a.z,
+        bx: b.x,
+        bz: b.z,
+        len,
+        yaw,
+        speed: b.speed !== undefined ? b.speed : 1.0,
+        start: total
+      });
+      total += len;
+    }
+    return { segs, total, reverse };
+  }
+
+  _sampleCarRoute(route, dist, out) {
+    const d = Math.max(0, Math.min(route.total, dist));
+    const segs = route.segs;
+    if (!segs.length) return out;
+    let seg = segs[segs.length - 1];
+    let segIdx = segs.length - 1;
+    for (let i = 0; i < segs.length; i++) {
+      if (d <= segs[i].start + segs[i].len + 1e-4) {
+        seg = segs[i];
+        segIdx = i;
+        break;
+      }
+    }
+    const t = Math.max(0, Math.min(1, (d - seg.start) / Math.max(1e-4, seg.len)));
+    const x = seg.ax + (seg.bx - seg.ax) * t;
+    const z = seg.az + (seg.bz - seg.az) * t;
+
+    // Keep long straight street segments arrow-straight; smoothly blend yaw entering curves
+    let yaw = seg.yaw;
+    if (segIdx < segs.length - 1) {
+      const nextYaw = segs[segIdx + 1].yaw;
+      const diff = Math.atan2(Math.sin(nextYaw - yaw), Math.cos(nextYaw - yaw));
+      const blendSpan = Math.min(seg.len, 2.2);
+      const blendT = blendSpan > 1e-4 ? Math.max(0, (d - (seg.start + seg.len - blendSpan)) / blendSpan) : t;
+      yaw = yaw + diff * blendT;
+    }
+    out.x = x;
+    out.z = z;
+    out.y = this._carRoadYForZ(z);
+    out.yaw = yaw;
+    out.speed = seg.speed;
+    return out;
+  }
+
+  _buildApproachRoute(bay, dir, startNear = false) {
+    const bx = bay.xPos;
+    const bz = bay.zPos; // -5
+    const pts = [];
+
+    if (dir === 'east') {
+      // Approaching from East along Main Boulevard Westbound lane (Z = 32.8)
+      const laneZ = 32.8;
+      const startX = startNear
+        ? Math.min(62, bx + 34 + bay.index * 11)
+        : 84 + Math.random() * 14;
+      const turnStartX = bx + 11.5;
+      pts.push({ x: startX, z: laneZ, speed: 1.0 });
+      pts.push({ x: turnStartX, z: laneZ, speed: 0.92 });
+
+      // Smooth right-hand quadratic Bezier curve from Main Blvd into forecourt bay lane
+      const p0x = turnStartX, p0z = laneZ;
+      const p1x = bx, p1z = laneZ;
+      const p2x = bx, p2z = 20.5;
+      const steps = 16;
+      for (let i = 1; i <= steps; i++) {
+        const t = i / steps;
+        const u = 1 - t;
+        const x = u * u * p0x + 2 * u * t * p1x + t * t * p2x;
+        const z = u * u * p0z + 2 * u * t * p1z + t * t * p2z;
+        pts.push({ x, z, speed: 0.56 });
+      }
+    } else {
+      // Approaching from West along Main Boulevard Eastbound lane (Z = 39.2)
+      const laneZ = 39.2;
+      const startX = startNear
+        ? Math.max(-64, bx - 36 - bay.index * 11)
+        : -84 - Math.random() * 14;
+      const turnStartX = bx - 12.5;
+      pts.push({ x: startX, z: laneZ, speed: 1.0 });
+      pts.push({ x: turnStartX, z: laneZ, speed: 0.92 });
+
+      // Smooth wide left-hand quadratic Bezier curve across Main Blvd into forecourt bay lane
+      const p0x = turnStartX, p0z = laneZ;
+      const p1x = bx, p1z = laneZ;
+      const p2x = bx, p2z = 20.5;
+      const steps = 18;
+      for (let i = 1; i <= steps; i++) {
+        const t = i / steps;
+        const u = 1 - t;
+        const x = u * u * p0x + 2 * u * t * p1x + t * t * p2x;
+        const z = u * u * p0z + 2 * u * t * p1z + t * t * p2z;
+        pts.push({ x, z, speed: 0.56 });
+      }
+    }
+
+    // Straight garage forecourt approach & smooth docking onto hydraulic lift
+    pts.push({ x: bx, z: 6.5, speed: 0.64 });
+    pts.push({ x: bx, z: 0.5, speed: 0.48 });
+    pts.push({ x: bx, z: bz, speed: 0.34 });
+
+    return this._compileCarRoute(pts, false);
+  }
+
+  _buildDepartRoutes(bx, startZ, exitDir) {
+    // Phase 1: Reverse-turn Bezier arc from forecourt onto Main Boulevard lane
+    const revPts = [{ x: bx, z: startZ, speed: 0.55 }];
+    const p0x = bx, p0z = startZ;
+    let laneZ, p2x, endX;
+
+    if (exitDir === 'west') {
+      // Back tail East onto Westbound lane (Z = 32.8) so nose faces West (-X)
+      laneZ = 32.8;
+      p2x = bx + 11.5;
+      endX = -112;
+    } else {
+      // Back tail West onto Eastbound lane (Z = 39.2) so nose faces East (+X)
+      laneZ = 39.2;
+      p2x = bx - 12.5;
+      endX = 112;
+    }
+
+    const p1x = bx, p1z = laneZ, p2z = laneZ;
+    const steps = 16;
+    for (let i = 1; i <= steps; i++) {
+      const t = i / steps;
+      const u = 1 - t;
+      const x = u * u * p0x + 2 * u * t * p1x + t * t * p2x;
+      const z = u * u * p0z + 2 * u * t * p1z + t * t * p2z;
+      revPts.push({ x, z, speed: 0.50 });
+    }
+
+    // Phase 2: Drive forward down Main Boulevard into the city
+    const fwdPts = [
+      { x: p2x, z: laneZ, speed: 0.72 },
+      { x: p2x + (exitDir === 'west' ? -14 : 14), z: laneZ, speed: 1.0 },
+      { x: endX, z: laneZ, speed: 1.15 }
+    ];
+
+    return {
+      reverseRoute: this._compileCarRoute(revPts, true),
+      forwardRoute: this._compileCarRoute(fwdPts, false)
+    };
+  }
+
+  _attachCarIndicators(carModel, rawBox) {
+    const M = this.sharedCarMats;
+    const hw = Math.max(0.72, (rawBox.max.x - rawBox.min.x) * 0.5);
+    const frontZ = rawBox.max.z - 0.06;
+    const rearZ = rawBox.min.z + 0.06;
+    const lampY = rawBox.min.y + (rawBox.max.y - rawBox.min.y) * 0.48;
+
+    const hazardMeshes = [];
+    const hazardCoords = [
+      [-hw + 0.14, lampY, frontZ],
+      [hw - 0.14, lampY, frontZ],
+      [-hw + 0.14, lampY + 0.05, rearZ],
+      [hw - 0.14, lampY + 0.05, rearZ]
+    ];
+    for (let i = 0; i < hazardCoords.length; i++) {
+      const m = new THREE.Mesh(this._lampGeos.hazard, M.hazardOff);
+      m.position.set(hazardCoords[i][0], hazardCoords[i][1], hazardCoords[i][2]);
+      carModel.add(m);
+      hazardMeshes.push(m);
+    }
+
+    const reverseMeshes = [];
+    const revCoords = [
+      [-hw * 0.44, lampY + 0.05, rearZ - 0.02],
+      [hw * 0.44, lampY + 0.05, rearZ - 0.02]
+    ];
+    for (let i = 0; i < revCoords.length; i++) {
+      const m = new THREE.Mesh(this._lampGeos.reverse, M.reverseOff);
+      m.position.set(revCoords[i][0], revCoords[i][1], revCoords[i][2]);
+      carModel.add(m);
+      reverseMeshes.push(m);
+    }
+
+    const hoodLocal = new THREE.Vector3(
+      0,
+      rawBox.min.y + (rawBox.max.y - rawBox.min.y) * 0.78,
+      rawBox.max.z * 0.62
+    );
+    return { hazardMeshes, reverseMeshes, hoodLocal };
+  }
+
+  _setCarHazardState(car, lit) {
+    if (!car || !car.hazardMeshes || car._hazardLit === lit) return;
+    car._hazardLit = lit;
+    const mat = lit ? this.sharedCarMats.hazardOn : this.sharedCarMats.hazardOff;
+    for (let i = 0; i < car.hazardMeshes.length; i++) {
+      car.hazardMeshes[i].material = mat;
+    }
+  }
+
+  _setCarReverseState(car, on) {
+    if (!car || !car.reverseMeshes || car._reverseLit === on) return;
+    car._reverseLit = on;
+    const mat = on ? this.sharedCarMats.reverseOn : this.sharedCarMats.reverseOff;
+    for (let i = 0; i < car.reverseMeshes.length; i++) {
+      car.reverseMeshes[i].material = mat;
+    }
+  }
+
+  _handoffDepartingCar(bay) {
+    const car = bay.car;
+    if (!car || !car.mesh) return;
+
+    // Choose exit direction cleanly; next incoming car spawns from the opposite lane
+    const exitDir = Math.random() < 0.5 ? 'west' : 'east';
+    const routes = this._buildDepartRoutes(bay.xPos, bay.carWorldZ, exitDir);
+
+    if (car.mesh.parent !== this.scene) {
+      this.scene.add(car.mesh);
+    }
+    car.mesh.position.set(bay.carWorldX, bay.carWorldY, bay.carWorldZ);
+    car.mesh.rotation.y = Math.PI;
+    this._setCarHazardState(car, false);
+    this._setCarReverseState(car, true);
+
+    this.departingCars.push({
+      car,
+      mesh: car.mesh,
+      phase: 'reverseArc',
+      dist: 0,
+      pauseTimer: 0.26,
+      reverseRoute: routes.reverseRoute,
+      forwardRoute: routes.forwardRoute,
+      exitDir
+    });
+
+    bay.car = null;
+    bay.state = 'empty';
+    // Spawn next customer from the opposite direction so outgoing and incoming vehicles cross cleanly!
+    const nextApproachDir = exitDir === 'west' ? 'west' : 'east';
+    this._spawnCarInBay(bay, false, nextApproachDir);
+  }
+
+  _updateDepartingCars(dt) {
+    if (this.departingCars.length === 0) return;
+    const sample = { x: 0, y: 0, z: 0, yaw: 0, speed: 1 };
+
+    for (let i = this.departingCars.length - 1; i >= 0; i--) {
+      const dc = this.departingCars[i];
+      if (dc.phase === 'reverseArc') {
+        this._sampleCarRoute(dc.reverseRoute, dc.dist, sample);
+        dc.dist += dt * 11.5 * sample.speed;
+        this._sampleCarRoute(dc.reverseRoute, dc.dist, sample);
+        dc.mesh.position.set(sample.x, sample.y, sample.z);
+        dc.mesh.rotation.y = sample.yaw;
+        if (dc.dist >= dc.reverseRoute.total) {
+          dc.phase = 'shiftPause';
+          dc.dist = 0;
+          this._setCarReverseState(dc.car, false);
+        }
+      } else if (dc.phase === 'shiftPause') {
+        dc.pauseTimer -= dt;
+        if (dc.pauseTimer <= 0) {
+          dc.phase = 'driveAway';
+          dc.dist = 0;
+        }
+      } else if (dc.phase === 'driveAway') {
+        this._sampleCarRoute(dc.forwardRoute, dc.dist, sample);
+        dc.dist += dt * 17.5 * sample.speed;
+        this._sampleCarRoute(dc.forwardRoute, dc.dist, sample);
+        dc.mesh.position.set(sample.x, sample.y, sample.z);
+        dc.mesh.rotation.y = sample.yaw;
+        if (dc.dist >= dc.forwardRoute.total) {
+          if (dc.mesh.parent) dc.mesh.parent.remove(dc.mesh);
+          this.departingCars.splice(i, 1);
+        }
+      }
+    }
+  }
+
+  _disposeCarTempGeometries(car) {
+    if (!car || !car.partMeshes) return;
+    for (let i = 0; i < car.partMeshes.length; i++) {
+      const m = car.partMeshes[i];
+      if (m.userData && m.userData.dentedGeometry) {
+        if (m.userData.cleanGeometry) m.geometry = m.userData.cleanGeometry;
+        m.userData.dentedGeometry.dispose();
+        m.userData.dentedGeometry = null;
+      }
+    }
+  }
+
+  _generateCarDamageProfile(maxHp) {
+    const catalog = {
+      engine:      { id: 'engine',      name: 'Engine Hood',  short: 'Hood' },
+      bumper:      { id: 'bumper',      name: 'Front Bumper', short: 'Bumper' },
+      front_tires: { id: 'front_tires', name: 'Front Wheels', short: 'F. Wheels' },
+      rear_tires:  { id: 'rear_tires',  name: 'Rear Wheels',  short: 'R. Wheels' },
+      body:        { id: 'body',        name: 'Body Panel',   short: 'Body' },
+      glass:       { id: 'glass',       name: 'Windshield',   short: 'Glass' },
+      headlights:  { id: 'headlights',  name: 'Headlights',   short: 'Lights' },
+      taillights:  { id: 'taillights',  name: 'Taillights',   short: 'Taillights' },
+      spoiler:     { id: 'spoiler',     name: 'Rear Wing',    short: 'Wing' }
+    };
+
+    // ~34% of incoming vehicles arrive visibly crashed (bent/dented/popped); the rest have varied random wear/part damage
+    const isCrashed = Math.random() < 0.34;
+    let crashType = null;
+    const crashSide = Math.random() < 0.5 ? -1 : 1;
+    let chosenIds = [];
+
+    if (isCrashed) {
+      const types = ['front', 'rear', 'side'];
+      crashType = types[Math.floor(Math.random() * types.length)];
+      if (crashType === 'front') {
+        const extra = ['body', 'glass', 'front_tires'][Math.floor(Math.random() * 3)];
+        chosenIds = ['bumper', 'engine', 'headlights', extra];
+      } else if (crashType === 'rear') {
+        const extra = ['body', 'glass'][Math.floor(Math.random() * 2)];
+        chosenIds = ['spoiler', 'taillights', 'rear_tires', extra];
+      } else {
+        const extra = ['bumper', 'rear_tires', 'headlights'][Math.floor(Math.random() * 3)];
+        chosenIds = ['body', 'glass', 'front_tires', extra];
+      }
+    } else {
+      const allIds = Object.keys(catalog);
+      for (let i = allIds.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        const tmp = allIds[i];
+        allIds[i] = allIds[j];
+        allIds[j] = tmp;
+      }
+      const count = 2 + Math.floor(Math.random() * 3); // 2 to 4 different damaged parts per car
+      chosenIds = allIds.slice(0, count);
+    }
+
+    const damageStyleByPart = {};
+    const parts = chosenIds.map((id) => {
+      let style = 'rust';
+      if (id === 'glass') style = 'crackedGlass';
+      else if (id === 'front_tires' || id === 'rear_tires') style = 'wornTire';
+      else if (id === 'headlights' || id === 'taillights') style = 'brokenLight';
+      else if (isCrashed) style = Math.random() < 0.72 ? 'scratched' : 'rust';
+      else style = Math.random() < 0.5 ? 'rust' : 'scratched';
+      damageStyleByPart[id] = style;
+
+      const partHp = Math.round(maxHp * (isCrashed ? 1.12 : (0.85 + Math.random() * 0.3)));
+      return {
+        id,
+        name: catalog[id].name,
+        short: catalog[id].short,
+        hp: partHp,
+        maxHp: partHp,
+        fixed: false,
+        style
+      };
+    });
+
+    return {
+      isCrashed,
+      crashType,
+      crashSide,
+      parts,
+      damagedSet: new Set(chosenIds),
+      damageStyleByPart
+    };
+  }
+
+  _applyCrashDeformation(mesh, partId, crashType, sideSign) {
+    if (!mesh || !mesh.geometry) return;
+    if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
+    const box = mesh.geometry.boundingBox;
+    if (!box) return;
+
+    const cx = (box.min.x + box.max.x) * 0.5;
+    const cy = (box.min.y + box.max.y) * 0.5;
+    const cz = (box.min.z + box.max.z) * 0.5;
+
+    // Apply rotation/scale around a real attachment pivot in car-local space without altering hierarchy
+    const applyPivot = (px, py, pz, rx, ry, rz, sx, sy, sz, tx, ty, tz) => {
+      mesh.rotation.set(rx, ry, rz);
+      mesh.scale.set(sx, sy, sz);
+      const pv = new THREE.Vector3(px * sx, py * sy, pz * sz);
+      pv.applyEuler(mesh.rotation);
+      mesh.position.set(px + tx - pv.x, py + ty - pv.y, pz + tz - pv.z);
+      mesh.userData.isDeformed = true;
+    };
+
+    if (partId === 'engine') {
+      // Buckled & popped-up hood hinged from rear windshield edge
+      const popAngle = -(0.26 + Math.random() * 0.14);
+      applyPivot(0, box.max.y, box.min.z, popAngle, sideSign * 0.04, sideSign * 0.08, 1.0, 1.0, 0.94, 0, 0.03, 0);
+    } else if (partId === 'bumper') {
+      // Hanging crookedly off one side & crushed slightly inward
+      applyPivot(cx, cy, cz, 0.12, sideSign * 0.14, sideSign * 0.18, 0.98, 0.92, 0.80, sideSign * 0.05, -0.14, -0.14);
+    } else if (partId === 'spoiler') {
+      // Snapped & twisted rear wing
+      applyPivot(cx, cy, cz, 0.18, sideSign * 0.12, sideSign * 0.24, 1.0, 1.0, 1.0, sideSign * 0.04, -0.09, 0.02);
+    } else if (partId === 'front_tires' || partId === 'rear_tires') {
+      // Bent-axle wheel camber (stronger on the impacted side)
+      const isLeft = mesh.name.endsWith('_L');
+      const matchesSide = (sideSign < 0 && isLeft) || (sideSign > 0 && !isLeft);
+      const mult = matchesSide ? 1.0 : 0.42;
+      applyPivot(cx, cy, cz, 0, sideSign * 0.20 * mult, sideSign * 0.26 * mult, 1.0, 0.88, 0.96, 0, -0.04 * mult, 0);
+    } else if (partId === 'headlights' || partId === 'taillights') {
+      // Knocked-crooked recessed lamp
+      const isLeft = mesh.name.endsWith('_L');
+      const matchesSide = (sideSign < 0 && isLeft) || (sideSign > 0 && !isLeft);
+      if (matchesSide) {
+        const pushZ = partId === 'headlights' ? -0.07 : 0.07;
+        applyPivot(cx, cy, cz, 0.10, sideSign * 0.18, sideSign * 0.24, 0.96, 0.92, 0.92, 0, -0.06, pushZ);
+      }
+    } else if (partId === 'glass') {
+      // Subtle crooked cabin roof twist on severe side-swipe wrecks
+      if (crashType === 'side') {
+        applyPivot(cx, box.min.y, cz, 0.02, 0, sideSign * 0.055, 0.99, 0.96, 1.0, sideSign * 0.03, -0.03, 0);
+      }
+    } else if (partId === 'body') {
+      // Real 3D vertex denting on a cloned Chassis BufferGeometry (restored cleanly on repair!)
+      const cleanGeo = mesh.geometry;
+      const dentedGeo = cleanGeo.clone();
+      const posAttr = dentedGeo.attributes.position;
+      if (posAttr) {
+        let ix, iy, iz;
+        if (crashType === 'front') {
+          ix = sideSign * box.max.x * 0.68;
+          iy = box.min.y + 0.42;
+          iz = box.max.z * 0.90;
+        } else if (crashType === 'rear') {
+          ix = sideSign * box.max.x * 0.68;
+          iy = box.min.y + 0.46;
+          iz = box.min.z * 0.90;
+        } else {
+          ix = sideSign * box.max.x * 0.96;
+          iy = box.min.y + 0.50;
+          iz = 0.22;
+        }
+        const radius = 1.18;
+        const maxDepth = 0.25;
+        for (let i = 0; i < posAttr.count; i++) {
+          const vx = posAttr.getX(i);
+          const vy = posAttr.getY(i);
+          const vz = posAttr.getZ(i);
+          const dx = vx - ix;
+          const dy = vy - iy;
+          const dz = vz - iz;
+          const dist = Math.hypot(dx, dy, dz);
+          if (dist < radius) {
+            const falloff = 1 - dist / radius;
+            const crinkle = 1 + Math.sin(vx * 11.0 + vz * 9.0) * 0.18;
+            const strength = falloff * falloff * maxDepth * crinkle;
+            // Push inward toward car interior spine (0, 0.72, 0)
+            const toX = -vx;
+            const toY = 0.72 - vy;
+            const toZ = -vz;
+            const len = Math.hypot(toX, toY, toZ) || 1;
+            posAttr.setXYZ(
+              i,
+              vx + (toX / len) * strength,
+              vy + (toY / len) * strength * 0.45,
+              vz + (toZ / len) * strength
+            );
+          }
+        }
+        posAttr.needsUpdate = true;
+        dentedGeo.computeVertexNormals();
+        dentedGeo.computeBoundingBox();
+        mesh.userData.cleanGeometry = cleanGeo;
+        mesh.userData.dentedGeometry = dentedGeo;
+        mesh.geometry = dentedGeo;
+      }
+    }
+  }
+
+  _spawnCarInBay(bay, startNear = false, forcedDir = null) {
     if (bay.car && bay.car.mesh) {
       if (this.hoveredMesh && bay.car.partMeshes.includes(this.hoveredMesh)) {
         this.hoveredMesh = null;
       }
-      bay.lift.remove(bay.car.mesh);
+      this._disposeCarTempGeometries(bay.car);
+      if (bay.car.mesh.parent) {
+        bay.car.mesh.parent.remove(bay.car.mesh);
+      }
     }
 
     const maxTier = this.state.upgrades.vip_showroom >= 4 ? 3 : (this.state.upgrades.vip_showroom >= 2 ? 2 : 1);
@@ -1403,27 +2269,36 @@ class CarRepairTycoonGame {
     const M = this.sharedCarMats;
 
     const maxHp = Math.round((30 + this.state.carsFixed * 4) * spec.tier);
-    const parts = [
-      { id: 'engine', name: 'Engine Hood', hp: maxHp, maxHp, fixed: false },
-      { id: 'bumper', name: 'Front Bumper', hp: maxHp, maxHp, fixed: false },
-      { id: 'front_tires', name: 'Front Wheels', hp: maxHp, maxHp, fixed: false },
-      { id: 'rear_tires', name: 'Rear Wheels', hp: maxHp, maxHp, fixed: false }
-    ];
+    const profile = this._generateCarDamageProfile(maxHp);
+    const { isCrashed, crashType, crashSide, parts, damagedSet, damageStyleByPart } = profile;
+
+    const getDamageMats = (style) => {
+      if (style === 'scratched') return [M.damagedScratched, M.damagedScratchedHover];
+      if (style === 'crackedGlass') return [M.damagedCrackedGlass, M.damagedCrackedGlassHover];
+      if (style === 'wornTire') return [M.damagedTire, M.damagedTireHover];
+      if (style === 'brokenLight') return [M.damagedLight, M.damagedLightHover];
+      return [M.damagedRust, M.damagedRustHover];
+    };
 
     const partMeshes = [];
     const partLocalZ = {};
     let carModel = this.resources.cloneGLB(spec.file);
 
     if (carModel) {
-      carModel.rotation.y = Math.PI;
+      carModel.rotation.y = 0;
       carModel.traverse((child) => {
         if (!child.isMesh) return;
         child.castShadow = true;
 
+        let partId = null;
+        let cleanMat = null;
+
         if (child.name === 'Chassis') {
-          child.material = bodyMat;
+          partId = 'body';
+          cleanMat = bodyMat;
         } else if (child.name === 'Spoiler') {
-          child.material = M.carbon;
+          partId = 'spoiler';
+          cleanMat = M.carbon;
         } else if (child.name === 'Trim_Dark') {
           child.material = M.trimDark;
         } else if (child.name === 'Trim_Chrome') {
@@ -1431,40 +2306,79 @@ class CarRepairTycoonGame {
         } else if (child.name === 'Wheel_Rims') {
           child.material = M.wheelRims;
         } else if (child.name === 'Cabin') {
-          child.material = M.glass;
+          partId = 'glass';
+          cleanMat = M.glass;
         } else if (child.name.startsWith('Headlight')) {
-          child.material = M.headlight;
+          partId = 'headlights';
+          cleanMat = M.headlight;
         } else if (child.name.startsWith('Taillight')) {
-          child.material = M.taillight;
+          partId = 'taillights';
+          cleanMat = M.taillight;
         } else if (child.name === 'Part_engine') {
-          child.material = M.damaged;
-          child.userData = { bayIndex: bay.index, partId: 'engine', fixed: false };
-          partMeshes.push(child);
+          partId = 'engine';
+          cleanMat = M.engine;
         } else if (child.name === 'Part_bumper') {
-          child.material = M.damaged;
-          child.userData = { bayIndex: bay.index, partId: 'bumper', fixed: false };
-          partMeshes.push(child);
+          partId = 'bumper';
+          cleanMat = M.carbon;
         } else if (child.name.startsWith('Part_front_tires')) {
-          child.material = M.damaged;
-          child.userData = { bayIndex: bay.index, partId: 'front_tires', fixed: false };
-          partMeshes.push(child);
+          partId = 'front_tires';
+          cleanMat = M.cleanTire;
         } else if (child.name.startsWith('Part_rear_tires')) {
-          child.material = M.damaged;
-          child.userData = { bayIndex: bay.index, partId: 'rear_tires', fixed: false };
-          partMeshes.push(child);
+          partId = 'rear_tires';
+          cleanMat = M.cleanTire;
+        }
+
+        if (partId) {
+          if (damagedSet.has(partId)) {
+            const [dmgMat, dmgHoverMat] = getDamageMats(damageStyleByPart[partId]);
+            child.material = dmgMat;
+            child.userData = {
+              bayIndex: bay.index,
+              partId,
+              fixed: false,
+              cleanMat,
+              damagedMat: dmgMat,
+              damagedHoverMat: dmgHoverMat
+            };
+            if (isCrashed) {
+              this._applyCrashDeformation(child, partId, crashType, crashSide);
+            }
+            partMeshes.push(child);
+          } else {
+            child.material = cleanMat;
+            child.userData = { bayIndex: bay.index, partId, fixed: true, cleanMat };
+          }
         }
       });
     } else {
       carModel = new THREE.Group();
-      const fallbackBox = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.9, 4.4), M.damaged);
+      const firstPart = parts[0] ? parts[0].id : 'engine';
+      const fallbackBox = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.9, 4.4), M.damagedRust);
       fallbackBox.position.y = 0.9;
-      fallbackBox.userData = { bayIndex: bay.index, partId: 'engine', fixed: false };
+      fallbackBox.userData = {
+        bayIndex: bay.index,
+        partId: firstPart,
+        fixed: false,
+        cleanMat: bodyMat,
+        damagedMat: M.damagedRust,
+        damagedHoverMat: M.damagedRustHover
+      };
       carModel.add(fallbackBox);
       partMeshes.push(fallbackBox);
     }
 
-    // Cache local Z positions & exact multi-tier collision bounds (lower hull + upper cabin) once at spawn
+    // Measure raw local bounds (nose along +Z) to mount corner hazard blinkers, reverse lamps & hood smoke anchor
     carModel.position.set(0, 0, 0);
+    carModel.rotation.set(0, 0, 0);
+    carModel.updateMatrixWorld(true);
+    const rawBox = new THREE.Box3().setFromObject(carModel);
+    if (rawBox.isEmpty()) {
+      rawBox.set(new THREE.Vector3(-1.1, 0, -2.2), new THREE.Vector3(1.1, 1.3, 2.2));
+    }
+    const indicators = this._attachCarIndicators(carModel, rawBox);
+
+    // Measure parked-orientation (rotation.y = Math.PI) multi-tier collision bounds & partLocalZ for AI workers
+    carModel.rotation.y = Math.PI;
     carModel.updateMatrixWorld(true);
     const bodyBox = new THREE.Box3();
     const cabinBox = new THREE.Box3();
@@ -1484,38 +2398,82 @@ class CarRepairTycoonGame {
 
     partMeshes.forEach((pm) => {
       if (partLocalZ[pm.userData.partId] === undefined) {
-        pm.getWorldPosition(this._v1);
-        partLocalZ[pm.userData.partId] = this._v1.z;
+        partBox.setFromObject(pm);
+        if (!partBox.isEmpty()) {
+          partBox.getCenter(this._v1);
+          partLocalZ[pm.userData.partId] = this._v1.z;
+        } else {
+          pm.getWorldPosition(this._v1);
+          partLocalZ[pm.userData.partId] = this._v1.z;
+        }
       }
     });
 
-    const reward = Math.round(spec.reward * (1 + (this.state.upgrades.vip_showroom - 1) * 0.25));
+    const baseReward = Math.round(spec.reward * (1 + (this.state.upgrades.vip_showroom - 1) * 0.25));
+    const reward = isCrashed ? Math.round(baseReward * 1.25) : baseReward;
+
+    // Alternate approach direction along Main Boulevard so customers arrive naturally from both directions
+    const approachDir = forcedDir || this._nextApproachDir;
+    this._nextApproachDir = approachDir === 'east' ? 'west' : 'east';
+    const approachRoute = this._buildApproachRoute(bay, approachDir, startNear);
+
+    const startSample = { x: bay.xPos, y: -0.04, z: 32.8, yaw: Math.PI, speed: 1 };
+    this._sampleCarRoute(approachRoute, 0, startSample);
 
     bay.car = {
+      uid: this._carUidCounter++,
       spec,
       reward,
+      isCrashed,
+      crashType,
+      hasEngineDamage: damagedSet.has('engine'),
       mesh: carModel,
       bodyMat,
       parts,
       partMeshes,
       partLocalZ,
+      hazardMeshes: indicators.hazardMeshes,
+      reverseMeshes: indicators.reverseMeshes,
+      hoodLocal: indicators.hoodLocal,
+      _hazardLit: false,
+      _reverseLit: false,
+      smokeTimer: Math.random() * 0.1,
+      approachDir,
+      approachRoute,
+      routeDist: 0,
+      dockedOnLift: false,
+      exitingDetached: false,
       bodyBounds: {
         minX: bodyBox.min.x, maxX: bodyBox.max.x,
         minY: bodyBox.min.y, maxY: bodyBox.max.y,
-        minZ: bodyBox.min.z, maxZ: bodyBox.max.z
+        minZ: bodyBox.min.z, maxZ: bodyBox.max.z,
+        halfW: (bodyBox.max.x - bodyBox.min.x) * 0.5,
+        halfL: (bodyBox.max.z - bodyBox.min.z) * 0.5
       },
       cabinBounds: cabinBox.isEmpty() ? null : {
         minX: cabinBox.min.x, maxX: cabinBox.max.x,
         minY: cabinBox.min.y, maxY: cabinBox.max.y,
-        minZ: cabinBox.min.z, maxZ: cabinBox.max.z
+        minZ: cabinBox.min.z, maxZ: cabinBox.max.z,
+        halfW: (cabinBox.max.x - cabinBox.min.x) * 0.5,
+        halfL: (cabinBox.max.z - cabinBox.min.z) * 0.5
       },
       hitBounce: 0
     };
 
-    bay.carZ = 14;
-    bay.prevCarZ = 14;
-    carModel.position.z = bay.carZ;
-    bay.lift.add(carModel);
+    bay.lift.position.y = 0.2;
+    bay.carWorldX = startSample.x;
+    bay.carWorldY = startSample.y;
+    bay.carWorldZ = startSample.z;
+    bay.carYaw = startSample.yaw;
+    bay.prevCarWorldX = startSample.x;
+    bay.prevCarWorldZ = startSample.z;
+    bay.carZ = startSample.z - bay.zPos;
+    bay.prevCarZ = bay.carZ;
+
+    carModel.position.set(startSample.x, startSample.y, startSample.z);
+    carModel.rotation.y = startSample.yaw;
+    this.scene.add(carModel);
+
     bay.state = 'entering';
     this._updateBayBeacon(bay);
     this._syncDynamicColliders();
@@ -1540,6 +2498,12 @@ class CarRepairTycoonGame {
     for (let i = 0; i < this.kioskMeshes.length; i++) {
       this.raycastTargets.push(this.kioskMeshes[i]);
     }
+    if (this.cityWorld) {
+      const ferrisMeshes = this.cityWorld.getFerrisClickableMeshes();
+      for (let i = 0; i < ferrisMeshes.length; i++) {
+        this.raycastTargets.push(ferrisMeshes[i]);
+      }
+    }
   }
 
   /* =========================================================
@@ -1547,62 +2511,147 @@ class CarRepairTycoonGame {
      ========================================================= */
   _setupUpgradeTerminal() {
     const canvas = document.createElement('canvas');
-    canvas.width = 256;
-    canvas.height = 192;
+    canvas.width = 512;
+    canvas.height = 320;
     const ctx = canvas.getContext('2d');
-    ctx.fillStyle = '#0b1220';
-    ctx.fillRect(0, 0, 256, 192);
-    ctx.strokeStyle = '#f59e0b';
-    ctx.lineWidth = 7;
-    ctx.strokeRect(6, 6, 244, 180);
-    ctx.fillStyle = '#ffffff';
-    ctx.textAlign = 'center';
-    ctx.font = '800 34px sans-serif';
-    ctx.fillText('UPGRADES', 128, 82);
-    ctx.fillStyle = '#4ade80';
-    ctx.font = '700 24px sans-serif';
-    ctx.fillText('TAP OR PRESS E', 128, 128);
 
-    const baseMat = new THREE.MeshLambertMaterial({ map: this.resources.textures.diamondPlate });
-    const trimMat = new THREE.MeshLambertMaterial({ map: this.resources.textures.hazard });
-    const standMat = new THREE.MeshLambertMaterial({ color: 0x64748b, map: this.resources.textures.corrugatedMetal });
+    // Deep midnight diagnostic display backdrop
+    const bgGrad = ctx.createLinearGradient(0, 0, 0, 320);
+    bgGrad.addColorStop(0, '#091322');
+    bgGrad.addColorStop(1, '#060c16');
+    ctx.fillStyle = bgGrad;
+    ctx.fillRect(0, 0, 512, 320);
+
+    // Subtle technical telemetry grid
+    ctx.strokeStyle = 'rgba(56, 189, 248, 0.08)';
+    ctx.lineWidth = 1;
+    for (let x = 32; x < 512; x += 32) {
+      ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, 320); ctx.stroke();
+    }
+    for (let y = 32; y < 320; y += 32) {
+      ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(512, y); ctx.stroke();
+    }
+
+    // Crisp outer display frame
+    ctx.strokeStyle = '#f59e0b';
+    ctx.lineWidth = 6;
+    ctx.strokeRect(8, 8, 496, 304);
+
+    // Top industrial amber status header bar
+    ctx.fillStyle = '#f59e0b';
+    ctx.fillRect(11, 11, 490, 44);
+    ctx.fillStyle = '#0b1220';
+    ctx.textAlign = 'left';
+    ctx.font = '800 20px sans-serif';
+    ctx.fillText('GARAGE OS v4.2', 26, 40);
+    ctx.textAlign = 'right';
+    ctx.font = '800 18px monospace';
+    ctx.fillText('SYSTEM READY', 484, 39);
+
+    // Main bold centered title
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#f8fafc';
+    ctx.font = '800 54px sans-serif';
+    ctx.fillText('UPGRADES', 256, 132);
+
+    // Three diagnostic telemetry mini-bars (Wrench / Crew / Bays)
+    const bars = [
+      { label: 'WRENCH', x: 52, pct: 0.78, color: '#38bdf8' },
+      { label: 'AI CREW', x: 196, pct: 0.62, color: '#f59e0b' },
+      { label: 'BAYS', x: 340, pct: 0.90, color: '#4ade80' }
+    ];
+    bars.forEach((b) => {
+      ctx.fillStyle = 'rgba(148, 163, 184, 0.85)';
+      ctx.textAlign = 'left';
+      ctx.font = '700 14px monospace';
+      ctx.fillText(b.label, b.x, 174);
+      ctx.fillStyle = 'rgba(30, 41, 59, 0.95)';
+      ctx.fillRect(b.x, 182, 120, 12);
+      ctx.fillStyle = b.color;
+      ctx.fillRect(b.x, 182, Math.round(120 * b.pct), 12);
+    });
+
+    // High-contrast interactive call-to-action bar
+    ctx.fillStyle = 'rgba(34, 197, 94, 0.18)';
+    ctx.fillRect(58, 224, 396, 62);
+    ctx.strokeStyle = '#4ade80';
+    ctx.lineWidth = 3;
+    ctx.strokeRect(58, 224, 396, 62);
+    ctx.fillStyle = '#4ade80';
+    ctx.textAlign = 'center';
+    ctx.font = '800 30px sans-serif';
+    ctx.fillText('TAP OR PRESS E', 256, 265);
+
+    const chassisMat = new THREE.MeshLambertMaterial({ color: 0xffffff });
+    this._setSRGBColor(chassisMat, '#273449');
+    const panelMat = new THREE.MeshLambertMaterial({
+      color: 0xffffff,
+      map: this.resources.textures.diamondPlate
+    });
+    this._setSRGBColor(panelMat, '#cbd5e1');
+    const trimMat = new THREE.MeshLambertMaterial({ color: 0xffffff });
+    this._setSRGBColor(trimMat, '#f59e0b');
+    const hazardMat = new THREE.MeshLambertMaterial({ map: this.resources.textures.hazard });
+    const accentMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+    this._setSRGBColor(accentMat, '#22c55e');
+
     let group = this.resources.cloneGLB('upgrade_terminal.glb');
     const screenTex = new THREE.CanvasTexture(canvas);
     screenTex.encoding = THREE.sRGBEncoding;
     screenTex.flipY = !group;
+    screenTex.minFilter = THREE.LinearMipmapLinearFilter;
+    screenTex.magFilter = THREE.LinearFilter;
+    screenTex.generateMipmaps = true;
+    screenTex.anisotropy = this._getEffectiveAnisotropy();
     screenTex.needsUpdate = true;
     const screenMat = new THREE.MeshBasicMaterial({ map: screenTex });
     let base = null;
     let screen = null;
+    const clickableParts = [];
 
     if (group) {
+      const stand = group.getObjectByName('KioskStand');
       base = group.getObjectByName('KioskBase');
       const trim = group.getObjectByName('KioskTrim');
-      const stand = group.getObjectByName('KioskStand');
+      const hazard = group.getObjectByName('KioskHazard');
+      const accent = group.getObjectByName('KioskAccent');
       screen = group.getObjectByName('KioskScreen');
-      if (base) { base.material = baseMat; base.castShadow = true; base.userData = { isKiosk: true }; }
-      if (trim) { trim.material = trimMat; }
-      if (stand) { stand.material = standMat; }
-      if (screen) { screen.material = screenMat; screen.userData = { isKiosk: true }; }
+
+      const bindKioskMesh = (obj, mat, cast = true, receive = true) => {
+        if (!obj) return;
+        obj.material = mat;
+        obj.castShadow = cast;
+        obj.receiveShadow = receive;
+        obj.userData = { isKiosk: true };
+        clickableParts.push(obj);
+      };
+
+      bindKioskMesh(stand, chassisMat, true, true);
+      bindKioskMesh(base, panelMat, true, true);
+      bindKioskMesh(trim, trimMat, true, true);
+      bindKioskMesh(hazard, hazardMat, false, true);
+      bindKioskMesh(accent, accentMat, false, false);
+      bindKioskMesh(screen, screenMat, false, false);
     } else {
       group = new THREE.Group();
-      base = new THREE.Mesh(new THREE.BoxGeometry(2.2, 2.2, 1.2), baseMat);
+      base = new THREE.Mesh(new THREE.BoxGeometry(2.2, 2.2, 1.2), chassisMat);
       base.position.y = 1.1;
       base.castShadow = true;
       base.userData = { isKiosk: true };
       group.add(base);
-      screen = new THREE.Mesh(new THREE.BoxGeometry(1.9, 1.4, 0.12), screenMat);
-      screen.position.set(0, 3.2, 0.45);
-      screen.rotation.x = -0.25;
+      screen = new THREE.Mesh(new THREE.BoxGeometry(2.04, 1.26, 0.1), screenMat);
+      screen.position.set(0, 3.28, 0.14);
+      screen.rotation.x = -0.20;
       screen.userData = { isKiosk: true };
       group.add(screen);
+      clickableParts.push(base, screen);
     }
 
     group.position.set(-13, 0, 3);
     group.rotation.y = Math.PI / 2;
     this.scene.add(group);
     this._freezeStatic(group);
-    // Register solid colliders for every upgrade terminal part (base, trim, stand, screen)
+    // Register solid colliders for the upgrade terminal
     this._addStaticCollidersFrom(group);
 
     // Subtle ground interaction ring in front of the upgrade terminal
@@ -1620,8 +2669,32 @@ class CarRepairTycoonGame {
     this._freezeStatic(ring);
 
     this.kiosk = { group, screen, base, ringMat, x: -13, z: 3 };
-    this.kioskMeshes = [screen, base].filter(Boolean);
+    this.kioskMeshes = clickableParts;
     this._rebuildInteractiveParts();
+  }
+
+  _getWorkerDps(wrenchLvlOverride = null, agiLvlOverride = null) {
+    const wrenchLvl = wrenchLvlOverride !== null ? wrenchLvlOverride : (this.state.upgrades.wrench_upg || 1);
+    const agiLvl = agiLvlOverride !== null ? agiLvlOverride : (this.state.upgrades.worker_agility || 1);
+    // Workers share garage wrench tech & scale with Crew Agility up to player-level repair potential
+    return Math.round((14 + wrenchLvl * 10) * (1 + (agiLvl - 1) * 0.42));
+  }
+
+  _getWorkerMoveSpeed(index = 0, agiLvlOverride = null) {
+    const agiLvl = agiLvlOverride !== null ? agiLvlOverride : (this.state.upgrades.worker_agility || 1);
+    return 8.6 + (agiLvl - 1) * 0.78 + (index % 3) * 0.25;
+  }
+
+  _getWorkerRetargetDelay() {
+    const agiLvl = this.state.upgrades.worker_agility || 1;
+    return Math.max(0.03, 0.18 - (agiLvl - 1) * 0.017);
+  }
+
+  _syncWorkerStats() {
+    for (let i = 0; i < this.workers.length; i++) {
+      const w = this.workers[i];
+      w.maxSpeed = this._getWorkerMoveSpeed(w.index);
+    }
   }
 
   _getUpgradeCost(cfg) {
@@ -1634,9 +2707,16 @@ class CarRepairTycoonGame {
     const lvl = this.state.upgrades[cfg.id] || 0;
     switch (cfg.id) {
       case 'wrench_upg':
-        return `Wrench power: ${lvl * 14} → ${(lvl + 1) * 14} DMG per hit.`;
+        return `Wrench power: ${lvl * 14} → ${(lvl + 1) * 14} DMG/hit (also boosts crew tools).`;
       case 'ai_mech':
-        return 'Hires an autonomous mechanic (12 HP/s repair speed).';
+        return `Hires an autonomous mechanic (${this._getWorkerDps()} HP/s · ${this._getWorkerMoveSpeed(0).toFixed(1)} m/s).`;
+      case 'worker_agility': {
+        const curSpd = this._getWorkerMoveSpeed(0, lvl).toFixed(1);
+        const nxtSpd = this._getWorkerMoveSpeed(0, lvl + 1).toFixed(1);
+        const curDps = this._getWorkerDps(null, lvl);
+        const nxtDps = this._getWorkerDps(null, lvl + 1);
+        return `Crew speed ${curSpd} → ${nxtSpd} m/s · Repair ${curDps} → ${nxtDps} HP/s each.`;
+      }
       case 'unlock_bay2':
       case 'unlock_bay3':
         return 'Unlocks an additional hydraulic bay for parallel repairs.';
@@ -1673,7 +2753,11 @@ class CarRepairTycoonGame {
       if (btn && btn.dataset.id) this._buyUpgrade(btn.dataset.id);
     });
     this.dom['btn-hud-upgrades'].addEventListener('click', () => this._openUpgrades());
-    this.dom['btn-context-open'].addEventListener('click', () => this._openUpgrades());
+    this.dom['btn-context-open'].addEventListener('click', () => {
+      if (this.player.ridingFerris) this._exitFerrisWheel();
+      else if (this.player.sittingSeat) this._standUpFromChair(true);
+      else this._openUpgrades();
+    });
   }
 
   _openUpgrades() {
@@ -1693,7 +2777,7 @@ class CarRepairTycoonGame {
     const wc = this.state.upgrades.ai_mech || 0;
     this.dom['upgrade-cash'].textContent = `$${this.state.cash.toLocaleString()}`;
     this.dom['upgrade-pwr'].textContent = `${this.state.upgrades.wrench_upg * 14} DMG`;
-    this.dom['upgrade-dps'].textContent = `${wc * 12} HP/s`;
+    this.dom['upgrade-dps'].textContent = `${wc * this._getWorkerDps()} HP/s`;
 
     const scroll = list.scrollTop;
     list.innerHTML = this.upgradeDefs.map((cfg) => {
@@ -1742,6 +2826,8 @@ class CarRepairTycoonGame {
       this._spawnCarInBay(this.bays[2]);
     } else if (id === 'ai_mech') {
       this._syncWorkers();
+    } else if (id === 'worker_agility' || id === 'wrench_upg') {
+      this._syncWorkerStats();
     }
 
     this._saveState();
@@ -1776,7 +2862,7 @@ class CarRepairTycoonGame {
         { torso: workerTorsoTints[i % workerTorsoTints.length] },
         workerFaceKeys[i % workerFaceKeys.length]
       );
-      rig.rigRoot.scale.setScalar(0.84);
+      rig.rigRoot.scale.setScalar(0.60);
       rigObj = rig.rigRoot;
       lArm = rig.leftArmPivot;
       rArm = rig.rightArmPivot;
@@ -1805,34 +2891,325 @@ class CarRepairTycoonGame {
       pos: start.clone(),
       vel: new THREE.Vector3(),
       yaw: Math.PI,
-      maxSpeed: 7.4 + (i % 3) * 0.4,
+      maxSpeed: this._getWorkerMoveSpeed(i),
       walkCycle: 0,
       task: null,
       side: i % 2 === 0 ? -1 : 1,
       path: [],
       goal: new THREE.Vector3(1e6, 0, 1e6),
-      retarget: 0.2 + i * 0.15,
+      retarget: 0.1 + i * 0.08,
       working: false,
       workTime: 0,
-      sparkTimer: 0
+      sparkTimer: 0,
+      stuckTimer: 0,
+      stuckCount: 0,
+      replanCd: 0,
+      lastProgressPos: start.clone()
     };
   }
 
   _idleSpot(w) {
-    return { x: -9 + (w.index % 5) * 2.4, z: 5.5 + Math.floor(w.index / 5) * 2 };
+    // Open garage standby area in front-west aisle clear of bay drive lanes
+    const slots = [
+      { x: -10.5, z: 6.5 },
+      { x: -8.2,  z: 8.2 },
+      { x: -12.6, z: 8.8 },
+      { x: -9.8,  z: 10.6 },
+      { x: -12.8, z: 5.2 }
+    ];
+    return slots[w.index % slots.length];
+  }
+
+  _ensureWorkerNavGrid() {
+    if (this._workerNav) return this._workerNav;
+    const minX = -24.2;
+    const maxX = 18.2;
+    const minZ = -17.2;
+    const maxZ = 15.2;
+    const cell = 0.75;
+    const cols = Math.ceil((maxX - minX) / cell);
+    const rows = Math.ceil((maxZ - minZ) / cell);
+    const total = cols * rows;
+
+    const staticGrid = new Uint8Array(total);
+    const pad = 0.56;
+
+    for (let i = 0; i < this.staticColliders.length; i++) {
+      const b = this.staticColliders[i];
+      if (!b.active) continue;
+      // Ignore overhead beams/roof/mezzanine deck and low flat floor curbs
+      if (b.minY >= 2.2 || b.maxY <= 0.28) continue;
+      if (b.maxX < minX - 1 || b.minX > maxX + 1 || b.maxZ < minZ - 1 || b.minZ > maxZ + 1) continue;
+
+      const c0 = Math.max(0, Math.floor((b.minX - pad - minX) / cell));
+      const c1 = Math.min(cols - 1, Math.floor((b.maxX + pad - minX) / cell));
+      const r0 = Math.max(0, Math.floor((b.minZ - pad - minZ) / cell));
+      const r1 = Math.min(rows - 1, Math.floor((b.maxZ + pad - minZ) / cell));
+      for (let r = r0; r <= r1; r++) {
+        const rowOff = r * cols;
+        for (let c = c0; c <= c1; c++) {
+          staticGrid[rowOff + c] = 1;
+        }
+      }
+    }
+
+    this._workerNav = {
+      minX, maxX, minZ, maxZ, cell, cols, rows, total,
+      staticGrid,
+      workGrid: new Uint8Array(total),
+      gScore: new Float32Array(total),
+      fScore: new Float32Array(total),
+      parent: new Int32Array(total),
+      state: new Uint8Array(total),
+      heap: new Int32Array(total)
+    };
+    return this._workerNav;
+  }
+
+  _navFindNearestFree(nav, grid, c, r, maxRadius = 7) {
+    const clampC = Math.max(0, Math.min(nav.cols - 1, c));
+    const clampR = Math.max(0, Math.min(nav.rows - 1, r));
+    if (grid[clampR * nav.cols + clampC] === 0) return [clampC, clampR];
+    for (let rad = 1; rad <= maxRadius; rad++) {
+      let best = null;
+      let bestD2 = Infinity;
+      for (let dr = -rad; dr <= rad; dr++) {
+        for (let dc = -rad; dc <= rad; dc++) {
+          if (Math.abs(dr) !== rad && Math.abs(dc) !== rad) continue;
+          const nc = clampC + dc;
+          const nr = clampR + dr;
+          if (nc < 0 || nc >= nav.cols || nr < 0 || nr >= nav.rows) continue;
+          if (grid[nr * nav.cols + nc] === 0) {
+            const d2 = dc * dc + dr * dr;
+            if (d2 < bestD2) {
+              bestD2 = d2;
+              best = [nc, nr];
+            }
+          }
+        }
+      }
+      if (best) return best;
+    }
+    return [clampC, clampR];
+  }
+
+  _navLineClear(nav, grid, c0, r0, c1, r1) {
+    const dx = c1 - c0;
+    const dr = r1 - r0;
+    const steps = Math.max(Math.abs(dx), Math.abs(dr)) * 2;
+    if (steps === 0) return true;
+    for (let s = 1; s <= steps; s++) {
+      const t = s / steps;
+      const cf = c0 + dx * t;
+      const rf = r0 + dr * t;
+      const c = Math.round(cf);
+      const r = Math.round(rf);
+      if (c < 0 || c >= nav.cols || r < 0 || r >= nav.rows) return false;
+      if (grid[r * nav.cols + c] !== 0) return false;
+    }
+    return true;
   }
 
   _planPath(from, to) {
-    const ROW = 1.4;
-    const pts = [];
-    const fromBlocked = from.z < ROW - 0.2;
-    const toBlocked = to.z < ROW - 0.2;
-    if (Math.abs(from.x - to.x) > 1.2 && (fromBlocked || toBlocked)) {
-      if (fromBlocked) pts.push({ x: from.x, z: ROW });
-      pts.push({ x: to.x, z: ROW });
+    const nav = this._ensureWorkerNavGrid();
+    const { minX, minZ, cell, cols, rows, total, staticGrid, workGrid, gScore, fScore, parent, state, heap } = nav;
+
+    workGrid.set(staticGrid);
+
+    // Stamp live dynamic obstacles (cars parked on lifts, incoming/exiting cars, lift rails)
+    const dynPad = 0.50;
+    for (let i = 0; i < this.dynamicColliders.length; i++) {
+      const b = this.dynamicColliders[i];
+      if (!b.active) continue;
+      if (b.minY >= 2.2 || b.maxY <= 0.20) continue;
+      if (b.maxX < minX - 1 || b.minX > nav.maxX + 1 || b.maxZ < minZ - 1 || b.minZ > nav.maxZ + 1) continue;
+      const c0 = Math.max(0, Math.floor((b.minX - dynPad - minX) / cell));
+      const c1 = Math.min(cols - 1, Math.floor((b.maxX + dynPad - minX) / cell));
+      const r0 = Math.max(0, Math.floor((b.minZ - dynPad - minZ) / cell));
+      const r1 = Math.min(rows - 1, Math.floor((b.maxZ + dynPad - minZ) / cell));
+      for (let r = r0; r <= r1; r++) {
+        const rowOff = r * cols;
+        for (let c = c0; c <= c1; c++) {
+          workGrid[rowOff + c] = 1;
+        }
+      }
     }
-    pts.push({ x: to.x, z: to.z });
+
+    const rawSC = Math.floor((from.x - minX) / cell);
+    const rawSR = Math.floor((from.z - minZ) / cell);
+    const rawGC = Math.floor((to.x - minX) / cell);
+    const rawGR = Math.floor((to.z - minZ) / cell);
+
+    const [sc, sr] = this._navFindNearestFree(nav, workGrid, rawSC, rawSR, 7);
+    const [gc, gr] = this._navFindNearestFree(nav, workGrid, rawGC, rawGR, 7);
+
+    const startIdx = sr * cols + sc;
+    const goalIdx = gr * cols + gc;
+
+    // Fast path: unobstructed straight line of sight
+    if (startIdx === goalIdx || this._navLineClear(nav, workGrid, sc, sr, gc, gr)) {
+      return [{ x: minX + (gc + 0.5) * cell, z: minZ + (gr + 0.5) * cell }];
+    }
+
+    state.fill(0);
+    gScore.fill(1e9);
+    parent.fill(-1);
+
+    let heapSize = 0;
+    const heapPush = (nodeIdx) => {
+      let i = heapSize++;
+      heap[i] = nodeIdx;
+      while (i > 0) {
+        const p = (i - 1) >> 1;
+        if (fScore[heap[p]] <= fScore[heap[i]]) break;
+        const tmp = heap[p];
+        heap[p] = heap[i];
+        heap[i] = tmp;
+        i = p;
+      }
+    };
+    const heapPop = () => {
+      const top = heap[0];
+      heapSize--;
+      if (heapSize > 0) {
+        heap[0] = heap[heapSize];
+        let i = 0;
+        while (true) {
+          const l = (i << 1) + 1;
+          const r = l + 1;
+          let smallest = i;
+          if (l < heapSize && fScore[heap[l]] < fScore[heap[smallest]]) smallest = l;
+          if (r < heapSize && fScore[heap[r]] < fScore[heap[smallest]]) smallest = r;
+          if (smallest === i) break;
+          const tmp = heap[i];
+          heap[i] = heap[smallest];
+          heap[smallest] = tmp;
+          i = smallest;
+        }
+      }
+      return top;
+    };
+
+    const octile = (c, r) => {
+      const dx = Math.abs(c - gc);
+      const dz = Math.abs(r - gr);
+      return dx + dz + (1.4142 - 2) * (dx < dz ? dx : dz);
+    };
+
+    gScore[startIdx] = 0;
+    fScore[startIdx] = octile(sc, sr);
+    state[startIdx] = 1;
+    heapPush(startIdx);
+
+    const dirs = [
+      [1, 0, 1], [-1, 0, 1], [0, 1, 1], [0, -1, 1],
+      [1, 1, 1.4142], [-1, 1, 1.4142], [1, -1, 1.4142], [-1, -1, 1.4142]
+    ];
+
+    let found = false;
+    let bestNode = startIdx;
+    let bestH = octile(sc, sr);
+    let iters = 0;
+
+    while (heapSize > 0 && iters < total) {
+      iters++;
+      const cur = heapPop();
+      if (state[cur] === 2) continue;
+      state[cur] = 2;
+
+      if (cur === goalIdx) {
+        found = true;
+        bestNode = cur;
+        break;
+      }
+
+      const cc = cur % cols;
+      const cr = (cur - cc) / cols;
+      const ch = octile(cc, cr);
+      if (ch < bestH) {
+        bestH = ch;
+        bestNode = cur;
+      }
+
+      for (let d = 0; d < 8; d++) {
+        const dc = dirs[d][0];
+        const dr = dirs[d][1];
+        const nc = cc + dc;
+        const nr = cr + dr;
+        if (nc < 0 || nc >= cols || nr < 0 || nr >= rows) continue;
+        const nIdx = nr * cols + nc;
+        if (state[nIdx] === 2 || workGrid[nIdx] !== 0) continue;
+        // Prevent diagonal corner cutting around lift posts & car bumpers
+        if (dc !== 0 && dr !== 0) {
+          if (workGrid[cr * cols + nc] !== 0 || workGrid[nr * cols + cc] !== 0) continue;
+        }
+        const tentativeG = gScore[cur] + dirs[d][2];
+        if (tentativeG < gScore[nIdx]) {
+          parent[nIdx] = cur;
+          gScore[nIdx] = tentativeG;
+          fScore[nIdx] = tentativeG + octile(nc, nr);
+          state[nIdx] = 1;
+          heapPush(nIdx);
+        }
+      }
+    }
+
+    const endNode = found ? goalIdx : bestNode;
+    const rawCells = [];
+    let cur = endNode;
+    let safety = 0;
+    while (cur !== -1 && safety++ < total) {
+      const cc = cur % cols;
+      const cr = (cur - cc) / cols;
+      rawCells.push([cc, cr]);
+      if (cur === startIdx) break;
+      cur = parent[cur];
+    }
+    rawCells.reverse();
+
+    if (rawCells.length <= 1) {
+      return [{ x: minX + (gc + 0.5) * cell, z: minZ + (gr + 0.5) * cell }];
+    }
+
+    // String-pulling line-of-sight smoothing for natural diagonal & curved movement
+    const smoothed = [rawCells[0]];
+    let anchor = 0;
+    while (anchor < rawCells.length - 1) {
+      let furthest = anchor + 1;
+      for (let j = rawCells.length - 1; j > anchor + 1; j--) {
+        if (this._navLineClear(nav, workGrid, rawCells[anchor][0], rawCells[anchor][1], rawCells[j][0], rawCells[j][1])) {
+          furthest = j;
+          break;
+        }
+      }
+      smoothed.push(rawCells[furthest]);
+      anchor = furthest;
+    }
+
+    const pts = [];
+    // Skip index 0 (the worker's starting cell) so they step immediately forward
+    for (let i = 1; i < smoothed.length; i++) {
+      pts.push({
+        x: minX + (smoothed[i][0] + 0.5) * cell,
+        z: minZ + (smoothed[i][1] + 0.5) * cell
+      });
+    }
+    if (pts.length === 0) {
+      pts.push({ x: minX + (gc + 0.5) * cell, z: minZ + (gr + 0.5) * cell });
+    }
     return pts;
+  }
+
+  _getWorkerBaySpot(bay, w) {
+    const wz = this._workerPartWorldZ(bay, w.task.partId);
+    let gz = Math.max(bay.zPos - 2.65, Math.min(bay.zPos + 2.65, wz + ((w.index % 3) - 1) * 0.42));
+    // Keep clear of the hydraulic lift post centered at z = bay.zPos (-5.0)
+    if (Math.abs(gz - bay.zPos) < 0.85) {
+      gz = bay.zPos + (gz >= bay.zPos ? 0.96 : -0.96);
+    }
+    // Stand cleanly outside lift posts (±2.42m) while staying well inside the 8m bay aisle
+    const gx = bay.xPos + w.side * 3.15;
+    return { x: gx, z: gz };
   }
 
   _workerPartWorldZ(bay, partId) {
@@ -1914,9 +3291,17 @@ class CarRepairTycoonGame {
       return;
     }
 
-    w.side = leftCount <= rightCount ? -1 : 1;
+    // Prefer the nearer side of the bay if side occupancy is equal so workers avoid unnecessary detours
+    if (leftCount === rightCount) {
+      w.side = w.pos.x <= bestBay.xPos ? -1 : 1;
+    } else {
+      w.side = leftCount < rightCount ? -1 : 1;
+    }
     w.task = { bayIndex: bestBay.index, partId: bestPart.id };
     w.working = false;
+    w.stuckCount = 0;
+    w.stuckTimer = 0;
+    w.goal.set(1e6, 0, 1e6);
   }
 
   _updateWorkers(dt, elapsed) {
@@ -1924,38 +3309,43 @@ class CarRepairTycoonGame {
     if (count === 0) return;
     this.workerSoundCd = Math.max(0, this.workerSoundCd - dt);
 
-    const blend = 1 - Math.exp(-7 * dt);
-    const turnBlend = 1 - Math.exp(-10 * dt);
+    const agiLvl = this.state.upgrades.worker_agility || 1;
+    const workerDps = this._getWorkerDps();
+    const swingRate = 11 + (agiLvl - 1) * 1.15;
+    const blend = 1 - Math.exp(-(8 + agiLvl * 0.5) * dt);
+    const turnBlend = 1 - Math.exp(-12 * dt);
 
     for (let i = 0; i < count; i++) {
       const w = this.workers[i];
+      w.maxSpeed = this._getWorkerMoveSpeed(w.index);
+      if (w.replanCd > 0) w.replanCd = Math.max(0, w.replanCd - dt);
 
       if (w.task && !this._taskStillValid(w)) {
         const bay = this.bays[w.task.bayIndex];
         const stillWorkable = bay && bay.unlocked && bay.car && bay.state === 'repairing';
         w.task = null;
         w.working = false;
-        w.retarget = stillWorkable ? 0 : 0.25 + w.index * 0.1;
+        w.retarget = stillWorkable ? 0 : this._getWorkerRetargetDelay();
       }
       if (!w.task) {
         w.retarget -= dt;
         if (w.retarget <= 0) {
           this._assignWorkerTask(w);
-          w.retarget = 0.45;
+          if (!w.task) w.retarget = 0.25;
         }
       }
 
       let gx, gz;
       let focusX = 0;
       let hasFocus = false;
+      let activeBay = null;
+
       if (w.task) {
-        const bay = this.bays[w.task.bayIndex];
-        const wz = this._workerPartWorldZ(bay, w.task.partId);
-        const rawZ = wz + ((w.index % 3) - 1) * 0.55;
-        // Stand cleanly outside lift posts (posts sit at bay.xPos ± 2.1, outer edge ± 2.34)
-        gx = bay.xPos + w.side * 2.95;
-        gz = Math.max(bay.zPos - 2.5, Math.min(bay.zPos + 2.5, rawZ));
-        focusX = bay.xPos;
+        activeBay = this.bays[w.task.bayIndex];
+        const spot = this._getWorkerBaySpot(activeBay, w);
+        gx = spot.x;
+        gz = spot.z;
+        focusX = activeBay.xPos;
         hasFocus = true;
       } else {
         const idle = this._idleSpot(w);
@@ -1963,51 +3353,75 @@ class CarRepairTycoonGame {
         gz = idle.z;
       }
 
-      if (Math.hypot(gx - w.goal.x, gz - w.goal.z) > 0.7) {
-        w.goal.set(gx, 0, gz);
-        w.path = this._planPath(w.pos, { x: gx, z: gz });
-      } else if (w.path.length > 0) {
-        const last = w.path[w.path.length - 1];
-        last.x = gx;
-        last.z = gz;
+      const distToGoal = Math.hypot(gx - w.pos.x, gz - w.pos.z);
+
+      // Generous working reach check so workers NEVER stand next to a car refusing to repair it
+      const nearCarSide = !!(
+        activeBay &&
+        Math.abs(w.pos.x - activeBay.xPos) <= 4.0 &&
+        Math.abs(w.pos.x - activeBay.xPos) >= 1.5 &&
+        Math.abs(w.pos.z - activeBay.zPos) <= 3.6
+      );
+      const canWorkNow = !!activeBay && (
+        distToGoal < 1.25 ||
+        (nearCarSide && w.path.length <= 1 && distToGoal < 2.0) ||
+        (w.working && nearCarSide && distToGoal < 2.35)
+      );
+
+      if (canWorkNow) {
+        w.working = true;
+        w.path.length = 0;
+        w.stuckTimer = 0;
+        w.stuckCount = 0;
+      } else {
+        w.working = false;
+        if (Math.hypot(gx - w.goal.x, gz - w.goal.z) > 0.65 || (w.path.length === 0 && distToGoal >= 0.85 && w.replanCd <= 0)) {
+          w.goal.set(gx, 0, gz);
+          w.path = this._planPath(w.pos, { x: gx, z: gz });
+          w.replanCd = 0.35;
+        }
       }
 
       let desiredX = 0;
       let desiredZ = 0;
-      if (w.path.length > 0) {
-        const wp = w.path[0];
-        const dx = wp.x - w.pos.x;
-        const dz = wp.z - w.pos.z;
-        const dist = Math.hypot(dx, dz);
-        const isFinal = w.path.length === 1;
-        if (dist < (isFinal ? 0.14 : 0.55)) {
-          w.path.shift();
-        } else {
-          const slow = isFinal ? Math.min(1, 0.2 + dist / 2.2) : 1;
-          desiredX = (dx / dist) * w.maxSpeed * slow;
-          desiredZ = (dz / dist) * w.maxSpeed * slow;
+      if (!w.working && w.path.length > 0) {
+        while (w.path.length > 0) {
+          const wp = w.path[0];
+          const dx = wp.x - w.pos.x;
+          const dz = wp.z - w.pos.z;
+          const dist = Math.hypot(dx, dz);
+          const isFinal = w.path.length === 1;
+          if (dist < (isFinal ? 0.55 : 0.72)) {
+            w.path.shift();
+          } else {
+            const slow = isFinal ? Math.min(1, 0.35 + dist / 1.8) : 1;
+            desiredX = (dx / dist) * w.maxSpeed * slow;
+            desiredZ = (dz / dist) * w.maxSpeed * slow;
+            break;
+          }
         }
       }
 
-      // Separation
-      const sepR = 1.45;
+      // Soft separation (much gentler while actively repairing so workers never knock each other off a job)
+      const sepR = w.working ? 0.95 : 1.25;
+      const sepScale = w.working ? 0.35 : 0.95;
       for (let j = 0; j < count; j++) {
         if (j === i) continue;
         const sx = w.pos.x - this.workers[j].pos.x;
         const sz = w.pos.z - this.workers[j].pos.z;
         const d = Math.hypot(sx, sz);
         if (d > 0.001 && d < sepR) {
-          const f = ((sepR - d) / sepR) * w.maxSpeed * 1.3;
+          const f = ((sepR - d) / sepR) * w.maxSpeed * sepScale;
           desiredX += (sx / d) * f;
           desiredZ += (sz / d) * f;
         }
       }
-      {
+      if (!w.working) {
         const sx = w.pos.x - this.player.pos.x;
         const sz = w.pos.z - this.player.pos.z;
         const d = Math.hypot(sx, sz);
-        if (d > 0.001 && d < sepR) {
-          const f = ((sepR - d) / sepR) * w.maxSpeed * 1.3;
+        if (d > 0.001 && d < 1.25) {
+          const f = ((1.25 - d) / 1.25) * w.maxSpeed * 0.9;
           desiredX += (sx / d) * f;
           desiredZ += (sz / d) * f;
         }
@@ -2017,25 +3431,62 @@ class CarRepairTycoonGame {
       w.vel.z += (desiredZ - w.vel.z) * blend;
       w.pos.x += w.vel.x * dt;
       w.pos.z += w.vel.z * dt;
-      this._resolveHorizontalObstacles(w.pos, 0.52, 3.25, 0.35);
+      this._resolveHorizontalObstacles(w.pos, 0.48, 2.45, 0.35);
+
+      // Automatic stuck detection & intelligent alternate-route rerouting
+      if (!w.working && distToGoal > 1.1) {
+        w.stuckTimer += dt;
+        if (w.stuckTimer >= 0.55) {
+          const moved = Math.hypot(w.pos.x - w.lastProgressPos.x, w.pos.z - w.lastProgressPos.z);
+          w.lastProgressPos.copy(w.pos);
+          w.stuckTimer = 0;
+          if (moved < 0.38) {
+            w.stuckCount++;
+            if (activeBay && w.stuckCount >= 2) {
+              // Flip to opposite side of the bay to pick an unobstructed approach
+              w.side = -w.side;
+              const altSpot = this._getWorkerBaySpot(activeBay, w);
+              gx = altSpot.x;
+              gz = altSpot.z;
+              w.goal.set(gx, 0, gz);
+            }
+            w.path = this._planPath(w.pos, { x: gx, z: gz });
+            w.replanCd = 0.3;
+            // Final anti-wedge assist if completely pinned in a corner by multiple actors
+            if (w.stuckCount >= 4 && w.path.length > 0) {
+              const nx = w.path[0].x - w.pos.x;
+              const nz = w.path[0].z - w.pos.z;
+              const nd = Math.hypot(nx, nz);
+              if (nd > 0.05) {
+                w.pos.x += (nx / nd) * Math.min(0.6, nd);
+                w.pos.z += (nz / nd) * Math.min(0.6, nd);
+                this._resolveHorizontalObstacles(w.pos, 0.48, 2.45, 0.35);
+              }
+              w.stuckCount = 0;
+            }
+          } else {
+            w.stuckCount = 0;
+          }
+        }
+      } else {
+        w.lastProgressPos.copy(w.pos);
+        w.stuckTimer = 0;
+      }
 
       const speed = Math.hypot(w.vel.x, w.vel.z);
-      const speedRatio = Math.min(1, speed / w.maxSpeed);
-
-      const atGoal = w.path.length === 0 && Math.hypot(gx - w.pos.x, gz - w.pos.z) < 1.15;
-      w.working = !!w.task && atGoal && speed < 1.2;
+      const speedRatio = Math.min(1, speed / Math.max(1, w.maxSpeed));
 
       let targetYaw = w.yaw;
-      if (speed > 0.6) targetYaw = Math.atan2(w.vel.x, w.vel.z);
-      else if (w.working && hasFocus) targetYaw = Math.atan2(focusX - w.pos.x, 0.0001);
+      if (w.working && hasFocus) targetYaw = Math.atan2(focusX - w.pos.x, 0.0001);
+      else if (speed > 0.5) targetYaw = Math.atan2(w.vel.x, w.vel.z);
       else if (!w.task) targetYaw = Math.PI;
 
       let dYaw = targetYaw - w.yaw;
       dYaw = Math.atan2(Math.sin(dYaw), Math.cos(dYaw));
       w.yaw += dYaw * turnBlend;
 
-      if (speed > 0.4) {
-        w.walkCycle += dt * 13 * speedRatio;
+      if (!w.working && speed > 0.4) {
+        w.walkCycle += dt * (11.5 + speedRatio * 4.5) * speedRatio;
         const swing = Math.sin(w.walkCycle) * 0.75 * speedRatio;
         w.lLeg.rotation.x = swing;
         w.rLeg.rotation.x = -swing;
@@ -2048,26 +3499,25 @@ class CarRepairTycoonGame {
         w.group.position.y += (0 - w.group.position.y) * turnBlend;
         if (w.working) {
           w.workTime += dt;
-          w.rArm.rotation.x = -1.25 + Math.sin(w.workTime * 11) * 0.55;
-          w.lArm.rotation.x += (-0.7 - w.lArm.rotation.x) * turnBlend;
+          w.rArm.rotation.x = -1.25 + Math.sin(w.workTime * swingRate) * 0.62;
+          w.lArm.rotation.x += (-0.72 - w.lArm.rotation.x) * turnBlend;
         } else {
           w.lArm.rotation.x += (0 - w.lArm.rotation.x) * turnBlend;
           w.rArm.rotation.x += (Math.sin(elapsed * 1.6 + w.index) * 0.05 - w.rArm.rotation.x) * turnBlend;
         }
       }
 
-      if (w.working) {
-        const bay = this.bays[w.task.bayIndex];
-        this.repairBay(bay.index, w.task.partId, 12 * dt);
+      if (w.working && activeBay) {
+        this.repairBay(activeBay.index, w.task.partId, workerDps * dt);
         w.sparkTimer -= dt;
         if (w.sparkTimer <= 0) {
-          w.sparkTimer = 0.48;
-          const wz = this._workerPartWorldZ(bay, w.task.partId);
-          this._spawnSparks(bay.xPos + w.side * 1.0, 1.6, wz, 3);
+          w.sparkTimer = Math.max(0.22, 0.46 - (agiLvl - 1) * 0.025);
+          const wz = this._workerPartWorldZ(activeBay, w.task.partId);
+          this._spawnSparks(activeBay.xPos + w.side * 1.0, 1.55, wz, agiLvl >= 5 ? 5 : 3);
           if (this.workerSoundCd <= 0 &&
               Math.hypot(w.pos.x - this.player.pos.x, w.pos.z - this.player.pos.z) < 14) {
             this.resources.playSound('wrench');
-            this.workerSoundCd = 0.6;
+            this.workerSoundCd = 0.55;
           }
         }
       }
@@ -2141,6 +3591,7 @@ class CarRepairTycoonGame {
 
     if (target.hp <= 0 && !target.fixed) {
       target.fixed = true;
+      if (target.id === 'engine') bay.car.hasEngineDamage = false;
       const M = this.sharedCarMats;
       let removedHover = false;
       for (let i = 0; i < bay.car.partMeshes.length; i++) {
@@ -2151,10 +3602,35 @@ class CarRepairTycoonGame {
             this.hoveredMesh = null;
             removedHover = true;
           }
-          if (target.id.includes('tires')) m.material = M.cleanTire;
-          else if (target.id === 'engine') m.material = M.engine;
-          else if (target.id === 'bumper') m.material = M.carbon;
-          else m.material = bay.car.bodyMat;
+          if (m.userData.cleanMat) {
+            m.material = m.userData.cleanMat;
+          } else if (target.id.includes('tires')) {
+            m.material = M.cleanTire;
+          } else if (target.id === 'engine') {
+            m.material = M.engine;
+          } else if (target.id === 'bumper' || target.id === 'spoiler') {
+            m.material = M.carbon;
+          } else if (target.id === 'glass') {
+            m.material = M.glass;
+          } else if (target.id === 'headlights') {
+            m.material = M.headlight;
+          } else if (target.id === 'taillights') {
+            m.material = M.taillight;
+          } else {
+            m.material = bay.car.bodyMat;
+          }
+          // Snap bent/popped/crumpled crashed parts smoothly back to factory alignment
+          if (m.userData.isDeformed) {
+            m.position.set(0, 0, 0);
+            m.rotation.set(0, 0, 0);
+            m.scale.set(1, 1, 1);
+            m.userData.isDeformed = false;
+          }
+          if (m.userData.dentedGeometry) {
+            if (m.userData.cleanGeometry) m.geometry = m.userData.cleanGeometry;
+            m.userData.dentedGeometry.dispose();
+            m.userData.dentedGeometry = null;
+          }
         }
       }
       if (removedHover) this.renderer.domElement.style.cursor = 'default';
@@ -2181,8 +3657,11 @@ class CarRepairTycoonGame {
       const b = this.bays[i];
       const liftY = b.lift.position.y;
       const dLiftY = liftY - b.prevLiftY;
-      const dCarZ = b.carZ - b.prevCarZ;
+      const dCarX = b.carWorldX - b.prevCarWorldX;
+      const dCarZ = b.carWorldZ - b.prevCarWorldZ;
       b.prevLiftY = liftY;
+      b.prevCarWorldX = b.carWorldX;
+      b.prevCarWorldZ = b.carWorldZ;
       b.prevCarZ = b.carZ;
 
       const lr = b.colliders.leftRail;
@@ -2202,20 +3681,29 @@ class CarRepairTycoonGame {
       const cb = b.colliders.carBody;
       const cc = b.colliders.carCabin;
       if (b.unlocked && b.car) {
-        const cz = b.zPos + b.carZ;
+        const cx = b.carWorldX;
+        const cy = b.car.dockedOnLift ? liftY : b.carWorldY;
+        const cz = b.carWorldZ;
+        const absCos = Math.abs(Math.cos(b.carYaw));
+        const absSin = Math.abs(Math.sin(b.carYaw));
         const bb = b.car.bodyBounds;
-        cb.minX = b.xPos + bb.minX; cb.maxX = b.xPos + bb.maxX;
-        cb.minY = liftY + bb.minY;  cb.maxY = liftY + bb.maxY;
-        cb.minZ = cz + bb.minZ;     cb.maxZ = cz + bb.maxZ;
-        cb.dx = 0; cb.dy = dLiftY;  cb.dz = dCarZ;
+        const bExtX = absCos * bb.halfW + absSin * bb.halfL;
+        const bExtZ = absSin * bb.halfW + absCos * bb.halfL;
+
+        cb.minX = cx - bExtX;      cb.maxX = cx + bExtX;
+        cb.minY = cy + bb.minY;    cb.maxY = cy + bb.maxY;
+        cb.minZ = cz - bExtZ;      cb.maxZ = cz + bExtZ;
+        cb.dx = dCarX; cb.dy = b.car.dockedOnLift ? dLiftY : 0; cb.dz = dCarZ;
         cb.active = true;
 
         if (b.car.cabinBounds) {
           const kb = b.car.cabinBounds;
-          cc.minX = b.xPos + kb.minX; cc.maxX = b.xPos + kb.maxX;
-          cc.minY = liftY + kb.minY;  cc.maxY = liftY + kb.maxY;
-          cc.minZ = cz + kb.minZ;     cc.maxZ = cz + kb.maxZ;
-          cc.dx = 0; cc.dy = dLiftY;  cc.dz = dCarZ;
+          const kExtX = absCos * kb.halfW + absSin * kb.halfL;
+          const kExtZ = absSin * kb.halfW + absCos * kb.halfL;
+          cc.minX = cx - kExtX;    cc.maxX = cx + kExtX;
+          cc.minY = cy + kb.minY;  cc.maxY = cy + kb.maxY;
+          cc.minZ = cz - kExtZ;    cc.maxZ = cz + kExtZ;
+          cc.dx = dCarX; cc.dy = b.car.dockedOnLift ? dLiftY : 0; cc.dz = dCarZ;
           cc.active = true;
         } else {
           cc.active = false;
@@ -2271,11 +3759,11 @@ class CarRepairTycoonGame {
           if (this._pushCircleOutOfBox(pos, radius, box)) moved = true;
         }
       }
-      // Keep inside garage floor boundaries
-      if (pos.x < -25 + radius) { pos.x = -25 + radius; moved = true; }
-      if (pos.x > 19 - radius) { pos.x = 19 - radius; moved = true; }
-      if (pos.z < -18 + radius) { pos.z = -18 + radius; moved = true; }
-      if (pos.z > 15 - radius) { pos.z = 15 - radius; moved = true; }
+      // Keep inside explorable city district boundaries (garage walls remain solid colliders)
+      if (pos.x < -108 + radius) { pos.x = -108 + radius; moved = true; }
+      if (pos.x > 108 - radius) { pos.x = 108 - radius; moved = true; }
+      if (pos.z < -86 + radius) { pos.z = -86 + radius; moved = true; }
+      if (pos.z > 106 - radius) { pos.z = 106 - radius; moved = true; }
       if (!moved) break;
     }
   }
@@ -2332,11 +3820,11 @@ class CarRepairTycoonGame {
     this._resolveHorizontalObstacles(pos, R, H, stepUp);
 
     // 3. Solid cylinder-vs-cylinder collision against every hired mechanic worker
-    const minSep = R + 0.52;
+    const minSep = R + 0.40;
     const minSepSq = minSep * minSep;
     for (let i = 0; i < this.workers.length; i++) {
       const w = this.workers[i];
-      if (pos.y > 3.1) continue; // jumping over a worker
+      if (pos.y > 2.2) continue; // jumping over a worker
       const dx = pos.x - w.pos.x;
       const dz = pos.z - w.pos.z;
       const dSq = dx * dx + dz * dz;
@@ -2349,7 +3837,7 @@ class CarRepairTycoonGame {
         pos.z += nz * overlap * 0.65;
         w.pos.x -= nx * overlap * 0.35;
         w.pos.z -= nz * overlap * 0.35;
-        this._resolveHorizontalObstacles(w.pos, 0.52, 3.25, 0.35);
+        this._resolveHorizontalObstacles(w.pos, 0.40, 2.35, 0.35);
       }
     }
 
@@ -2358,7 +3846,14 @@ class CarRepairTycoonGame {
   }
 
   _clampCameraToGarage(tx, ty, tz, desiredX, desiredY, desiredZ) {
-    // Ray-clip from target -> desired camera against solid garage walls so camera never clips outside
+    // Only ray-clip against interior garage walls & roof when player is inside the garage;
+    // outside in the city, allow sweeping free-orbit views of the skyline, Ferris wheel & sky!
+    const insideGarage = (tx > -25.4 && tx < 19.4 && tz > -18.4 && tz < 14.8);
+    if (!insideGarage) {
+      this.camera.position.set(desiredX, Math.max(0.65, desiredY), desiredZ);
+      return;
+    }
+
     let tMin = 1.0;
     const dx = desiredX - tx;
     const dy = desiredY - ty;
@@ -2375,18 +3870,128 @@ class CarRepairTycoonGame {
     clipAxis(tx, dx, -24.45, 18.45);
     clipAxis(tz, dz, -17.45, 22.0);
     if (desiredZ < 14.2) {
-      clipAxis(ty, dy, 0.85, 7.55);
+      clipAxis(ty, dy, 0.65, 7.55);
     }
 
     this.camera.position.set(
       tx + dx * tMin,
-      Math.max(0.85, ty + dy * tMin),
+      Math.max(0.65, ty + dy * tMin),
       tz + dz * tMin
     );
   }
 
+  _boardFerrisWheel() {
+    if (this.screenMode !== 'PLAYING' || !this.cityWorld || this.player.ridingFerris) return;
+    if (this.player.sittingSeat) {
+      this.player.sittingSeat = null;
+      this.player.seatCooldown = 0.8;
+    }
+    const gondolaIndex = this.cityWorld.getLowestGondolaIndex();
+    this.player.ridingFerris = { gondolaIndex };
+    this.player.vel.set(0, 0, 0);
+    this.player.grounded = false;
+    this.player.ridingCollider = null;
+    this.player.yaw = this.cityWorld.getFerrisYaw();
+    this.player.targetYaw = this.player.yaw;
+    this.cityWorld.getGondolaSeatWorldPos(gondolaIndex, this.player.pos);
+    if (this.avatarGroup) {
+      this.avatarGroup.scale.setScalar(0.56);
+      this.avatarGroup.position.copy(this.player.pos);
+      this.avatarGroup.rotation.y = this.player.yaw;
+    }
+    this.cam.distance = Math.max(this.cam.distance, 12.5);
+    this.resources.playSound('jump');
+    this._showToast('Riding Starlight Wheel · Press Space to exit');
+  }
+
+  _exitFerrisWheel() {
+    if (!this.player.ridingFerris) return;
+    this.player.ridingFerris = null;
+    if (this.avatarGroup) {
+      this.avatarGroup.scale.setScalar(this.player.modelScale);
+    }
+    if (this.cityWorld) {
+      this.cityWorld.getFerrisExitPos(this.player.pos);
+    }
+    this.player.pos.y = 0.65;
+    this.player.vel.set(0, 0, 0);
+    this.player.grounded = true;
+    this.keys['Space'] = false;
+    this.touchInput.jumpHeld = false;
+    this.cam.distance = Math.min(this.cam.distance, 16);
+    this.resources.playSound('jump');
+    this._showToast('Exited Starlight Wheel');
+  }
+
+  _sitOnChair(seat) {
+    if (!seat || this.player.ridingFerris || this.player.sittingSeat) return;
+    this.player.sittingSeat = seat;
+    this.player.sitLockTimer = 0.35;
+    this.player.vel.set(0, 0, 0);
+    this.player.grounded = true;
+    this.player.ridingCollider = null;
+    this.player.yaw = seat.yaw;
+    this.player.targetYaw = seat.yaw;
+
+    const sinY = Math.sin(seat.yaw);
+    const cosY = Math.cos(seat.yaw);
+    this.player.pos.set(
+      seat.x + sinY * 0.08,
+      seat.seatY - 1.07 * this.player.modelScale,
+      seat.z + cosY * 0.08
+    );
+    if (this.avatarGroup) {
+      this.avatarGroup.position.copy(this.player.pos);
+      this.avatarGroup.rotation.y = seat.yaw;
+    }
+    // Clear Space hold so jumping onto a chair doesn't immediately stand back up
+    this.keys['Space'] = false;
+    this.touchInput.jumpHeld = false;
+    this.resources.playSound('jump');
+    this._showToast(`Sitting on ${seat.label} · Space or move to stand`);
+  }
+
+  _standUpFromChair(withHop = false) {
+    const seat = this.player.sittingSeat;
+    if (!seat) return;
+    this.player.sittingSeat = null;
+    this.player.seatCooldown = 0.9;
+    this.player.sitLockTimer = 0;
+
+    // Step cleanly slightly in front of the seat
+    const sinY = Math.sin(seat.yaw);
+    const cosY = Math.cos(seat.yaw);
+    this.player.pos.set(
+      seat.x + sinY * 0.85,
+      Math.max(0.08, seat.y + 0.08),
+      seat.z + cosY * 0.85
+    );
+    if (withHop) {
+      this.player.vel.set(0, 8.8, 0);
+      this.player.grounded = false;
+    } else {
+      this.player.vel.set(0, 0, 0);
+      this.player.grounded = true;
+    }
+    this.keys['Space'] = false;
+    this.touchInput.jumpHeld = false;
+    if (this.avatarGroup) {
+      this.avatarGroup.position.copy(this.player.pos);
+    }
+    this.resources.playSound('jump');
+  }
+
   _triggerJump() {
-    if (this.screenMode === 'PLAYING' && this.player.grounded) {
+    if (this.screenMode !== 'PLAYING') return;
+    if (this.player.ridingFerris) {
+      this._exitFerrisWheel();
+      return;
+    }
+    if (this.player.sittingSeat) {
+      this._standUpFromChair(true);
+      return;
+    }
+    if (this.player.grounded) {
       this.player.vel.y = this.player.jumpForce;
       this.player.grounded = false;
       this.player.ridingCollider = null;
@@ -2409,6 +4014,76 @@ class CarRepairTycoonGame {
       this.particlePool.push({ active: false, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, life: 0 });
     }
     this.scene.add(this.instancedParticles);
+  }
+
+  _initSmokePool() {
+    const geo = new THREE.IcosahedronGeometry(0.28, 1);
+    const mat = new THREE.MeshLambertMaterial({
+      color: 0xcbd5e1,
+      transparent: true,
+      opacity: 0.44,
+      depthWrite: false
+    });
+    this.instancedSmoke = new THREE.InstancedMesh(geo, mat, this.MAX_SMOKE);
+    this.instancedSmoke.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.instancedSmoke.frustumCulled = false;
+
+    const zero = new THREE.Matrix4().makeScale(0, 0, 0);
+    for (let i = 0; i < this.MAX_SMOKE; i++) {
+      this.instancedSmoke.setMatrixAt(i, zero);
+      this.smokePool.push({
+        active: false,
+        x: 0, y: 0, z: 0,
+        vx: 0, vy: 0, vz: 0,
+        life: 0, maxLife: 1.3
+      });
+    }
+    this.scene.add(this.instancedSmoke);
+  }
+
+  _spawnSmokePuff(x, y, z) {
+    if (!this.instancedSmoke || this.smokePool.length === 0) return;
+    const p = this.smokePool[this.smokeCursor];
+    this.smokeCursor = (this.smokeCursor + 1) % this.MAX_SMOKE;
+    p.active = true;
+    p.x = x + (Math.random() - 0.5) * 0.34;
+    p.y = y + Math.random() * 0.12;
+    p.z = z + (Math.random() - 0.5) * 0.34;
+    p.vx = 0.25 + (Math.random() - 0.5) * 0.65;
+    p.vy = 1.45 + Math.random() * 0.85;
+    p.vz = (Math.random() - 0.5) * 0.55;
+    p.maxLife = 1.1 + Math.random() * 0.38;
+    p.life = p.maxLife;
+  }
+
+  _updateSmokePool(dt) {
+    if (!this.instancedSmoke) return;
+    let dirty = false;
+    this._q.identity();
+    for (let i = 0; i < this.MAX_SMOKE; i++) {
+      const p = this.smokePool[i];
+      if (!p || !p.active) continue;
+      p.life -= dt;
+      if (p.life <= 0) {
+        p.active = false;
+        this._s.set(0, 0, 0);
+      } else {
+        const age = 1 - p.life / p.maxLife; // 0 -> 1
+        p.x += p.vx * dt;
+        p.y += p.vy * dt;
+        p.z += p.vz * dt;
+        // Soft expand then taper out cleanly at the end of life
+        const grow = 0.45 + age * 1.45;
+        const fadeOut = age > 0.72 ? Math.max(0.01, (1 - age) / 0.28) : 1.0;
+        const sc = grow * fadeOut;
+        this._s.set(sc, sc * 0.86, sc);
+      }
+      this._v1.set(p.x, p.y, p.z);
+      this._m4.compose(this._v1, this._q, this._s);
+      this.instancedSmoke.setMatrixAt(i, this._m4);
+      dirty = true;
+    }
+    if (dirty) this.instancedSmoke.instanceMatrix.needsUpdate = true;
   }
 
   _spawnSparks(x, y, z, count = 10) {
@@ -2484,9 +4159,7 @@ class CarRepairTycoonGame {
           this.state.avatar.customized = true;
           container.querySelectorAll('.swatch').forEach((s) => s.classList.remove('active'));
           sw.classList.add('active');
-          if (this.avatarMats && this.avatarMats[part]) {
-            this.avatarMats[part].color.set(hex);
-          }
+          this._applyAvatarColors();
           if (part === 'head') {
             document.querySelectorAll('.face-swatch').forEach((fs) => {
               fs.style.backgroundColor = hex;
@@ -2676,14 +4349,14 @@ class CarRepairTycoonGame {
     const nextHover = hits.length > 0 ? hits[0].object : null;
     if (nextHover === this.hoveredMesh) return;
 
-    if (this.hoveredMesh && !this.hoveredMesh.userData.isKiosk && !this.hoveredMesh.userData.fixed) {
-      this.hoveredMesh.material = this.sharedCarMats.damaged;
+    if (this.hoveredMesh && !this.hoveredMesh.userData.isKiosk && !this.hoveredMesh.userData.isFerrisWheel && !this.hoveredMesh.userData.fixed) {
+      this.hoveredMesh.material = this.hoveredMesh.userData.damagedMat || this.sharedCarMats.damaged;
     }
     this.hoveredMesh = nextHover;
     if (this.hoveredMesh) {
       this.renderer.domElement.style.cursor = 'pointer';
-      if (!this.hoveredMesh.userData.isKiosk && !this.hoveredMesh.userData.fixed) {
-        this.hoveredMesh.material = this.sharedCarMats.damagedHover;
+      if (!this.hoveredMesh.userData.isKiosk && !this.hoveredMesh.userData.isFerrisWheel && !this.hoveredMesh.userData.fixed) {
+        this.hoveredMesh.material = this.hoveredMesh.userData.damagedHoverMat || this.sharedCarMats.damagedHover;
       }
     } else {
       this.renderer.domElement.style.cursor = 'default';
@@ -2771,10 +4444,6 @@ class CarRepairTycoonGame {
     this.dom['avatar-modal'].addEventListener('pointerdown', (e) => {
       if (e.target === this.dom['avatar-modal']) closeAvatar();
     });
-    this.dom['btn-save-avatar'].addEventListener('click', () => {
-      closeAvatar();
-      this._showToast('Mechanic outfit updated');
-    });
 
     const openSettings = () => {
       this._syncSettingsUI();
@@ -2793,6 +4462,27 @@ class CarRepairTycoonGame {
       btn.addEventListener('click', () => {
         this.settings.quality = btn.dataset.val;
         this._applyQualityMode(btn.dataset.val);
+        this._saveSettings();
+      });
+    });
+
+    document.querySelectorAll('#antialias-group button').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this._applyAntiAliasing(btn.dataset.val);
+        this._saveSettings();
+      });
+    });
+
+    document.querySelectorAll('#anisotropy-group button').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this._applyAnisotropy(Number(btn.dataset.val));
+        this._saveSettings();
+      });
+    });
+
+    document.querySelectorAll('#time-of-day-group button').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this._applyTimeOfDayMode(btn.dataset.val);
         this._saveSettings();
       });
     });
@@ -2823,6 +4513,20 @@ class CarRepairTycoonGame {
       this.dom['set-cam-sens-label'].textContent = `${this.settings.camSens.toFixed(1)}x`;
       this._saveSettings();
     });
+
+    if (this.dom['set-fov']) {
+      this.dom['set-fov'].addEventListener('input', (e) => {
+        const nextFov = Math.round(Math.max(45, Math.min(85, Number(e.target.value) || 60)));
+        this.settings.fov = nextFov;
+        this.cam.fov = nextFov;
+        if (this.camera) {
+          this.camera.fov = nextFov;
+          this.camera.updateProjectionMatrix();
+        }
+        if (this.dom['set-fov-label']) this.dom['set-fov-label'].textContent = `${nextFov}°`;
+        this._saveSettings();
+      });
+    }
 
     this.dom['set-mute'].addEventListener('change', (e) => {
       this.resources.muted = e.target.checked;
@@ -2891,8 +4595,9 @@ class CarRepairTycoonGame {
     });
 
     // Multi-Touch Camera Orbit, Pinch-to-Zoom, Hover Highlight & Tap-to-Repair
-    const dom = this.renderer.domElement;
-    dom.addEventListener('pointerdown', (e) => {
+    // Bound to #game-container so hot-swapping WebGLRenderer for Anti-Aliasing keeps listeners intact
+    const containerEl = this.dom['game-container'];
+    containerEl.addEventListener('pointerdown', (e) => {
       if (this.screenMode !== 'PLAYING' || this.upgradeOpen) return;
       this.touchInput.activeTouches.set(e.pointerId, { x: e.clientX, y: e.clientY });
 
@@ -2920,12 +4625,13 @@ class CarRepairTycoonGame {
         const pts = Array.from(this.touchInput.activeTouches.values());
         const curDist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
         const ratio = this.touchInput.pinchStartDist / Math.max(10, curDist);
-        this.cam.distance = Math.max(6, Math.min(24, this.touchInput.pinchStartCamDist * ratio));
+        const maxDist = this.player.ridingFerris ? 34 : 20;
+        this.cam.distance = Math.max(4.5, Math.min(maxDist, this.touchInput.pinchStartCamDist * ratio));
         return;
       }
 
       if (e.pointerId !== this.cam.pointerId) {
-        if (this.cam.pointerId === null && e.target === dom) {
+        if (this.cam.pointerId === null && this.renderer && e.target === this.renderer.domElement) {
           this._updateHoverHighlight(e.clientX, e.clientY);
         }
         return;
@@ -2955,8 +4661,9 @@ class CarRepairTycoonGame {
           const hits = this.raycaster.intersectObjects(this.raycastTargets, false);
           if (hits.length > 0) {
             const ud = hits[0].object.userData;
-            if (ud.isKiosk) this._openUpgrades();
-            else this.repairBay(ud.bayIndex, ud.partId);
+            if (ud.isFerrisWheel) this._boardFerrisWheel();
+            else if (ud.isKiosk) this._openUpgrades();
+            else if (!this.player.ridingFerris) this.repairBay(ud.bayIndex, ud.partId);
           }
         }
         this.cam.pointerId = null;
@@ -2965,9 +4672,10 @@ class CarRepairTycoonGame {
     window.addEventListener('pointerup', releaseCamPointer);
     window.addEventListener('pointercancel', releaseCamPointer);
 
-    dom.addEventListener('wheel', (e) => {
+    containerEl.addEventListener('wheel', (e) => {
       e.preventDefault();
-      this.cam.distance = Math.max(6, Math.min(24, this.cam.distance + e.deltaY * 0.01));
+      const maxDist = this.player.ridingFerris ? 34 : 20;
+      this.cam.distance = Math.max(4.5, Math.min(maxDist, this.cam.distance + e.deltaY * 0.01));
     }, { passive: false });
   }
 
@@ -2983,138 +4691,294 @@ class CarRepairTycoonGame {
 
     const liftEase = 1 - Math.exp(-5 * dt);
     const liftDownEase = 1 - Math.exp(-7 * dt);
+    const hazardFlashOn = Math.sin(elapsed * Math.PI * 4.4) > 0;
+    const routeSample = { x: 0, y: 0, z: 0, yaw: Math.PI, speed: 1 };
 
     for (let i = 0; i < this.bays.length; i++) {
       const bay = this.bays[i];
       if (!bay.unlocked || !bay.car) continue;
+      const car = bay.car;
 
       // Decay hit recoil bounce on car
-      if (bay.car.hitBounce > 0.005) {
-        bay.car.hitBounce *= Math.exp(-14 * dt);
-        const s = 1 - bay.car.hitBounce * 0.055;
-        const sy = 1 + bay.car.hitBounce * 0.04;
-        bay.car.mesh.scale.set(1 / s, sy, 1 / s);
-      } else if (bay.car.hitBounce !== 0) {
-        bay.car.hitBounce = 0;
-        bay.car.mesh.scale.set(1, 1, 1);
+      if (car.hitBounce > 0.005) {
+        car.hitBounce *= Math.exp(-14 * dt);
+        const s = 1 - car.hitBounce * 0.055;
+        const sy = 1 + car.hitBounce * 0.04;
+        car.mesh.scale.set(1 / s, sy, 1 / s);
+      } else if (car.hitBounce !== 0) {
+        car.hitBounce = 0;
+        car.mesh.scale.set(1, 1, 1);
       }
 
       if (bay.state === 'entering') {
-        bay.carZ = Math.max(0, bay.carZ - dt * 11);
-        bay.car.mesh.position.z = bay.carZ;
         bay.lift.position.y = 0.2;
-        if (bay.carZ === 0) {
+        this._sampleCarRoute(car.approachRoute, car.routeDist, routeSample);
+        // Smooth docking deceleration over the final 5 meters onto the hydraulic lift
+        const remaining = car.approachRoute.total - car.routeDist;
+        const dockSlow = remaining < 5.0 ? Math.max(0.32, remaining / 5.0) : 1.0;
+        car.routeDist = Math.min(car.approachRoute.total, car.routeDist + dt * 16.5 * routeSample.speed * dockSlow);
+        this._sampleCarRoute(car.approachRoute, car.routeDist, routeSample);
+
+        bay.carWorldX = routeSample.x;
+        bay.carWorldY = routeSample.y;
+        bay.carWorldZ = routeSample.z;
+        bay.carYaw = routeSample.yaw;
+        bay.carZ = routeSample.z - bay.zPos;
+        car.mesh.position.set(routeSample.x, routeSample.y, routeSample.z);
+        car.mesh.rotation.y = routeSample.yaw;
+
+        // Flashing amber hazard blinkers & rising hood engine smoke while arriving from the city
+        this._setCarHazardState(car, hazardFlashOn);
+        this._setCarReverseState(car, false);
+        if (car.hasEngineDamage || car.isCrashed) {
+          car.smokeTimer -= dt;
+          if (car.smokeTimer <= 0) {
+            car.smokeTimer = (car.isCrashed ? 0.09 : 0.14) + Math.random() * 0.05;
+            const sinY = Math.sin(routeSample.yaw);
+            const cosY = Math.cos(routeSample.yaw);
+            const hx = routeSample.x + sinY * car.hoodLocal.z;
+            const hy = routeSample.y + car.hoodLocal.y;
+            const hz = routeSample.z + cosY * car.hoodLocal.z;
+            this._spawnSmokePuff(hx, hy, hz);
+          }
+        }
+
+        if (car.routeDist >= car.approachRoute.total - 0.02) {
+          // Reparent cleanly onto the hydraulic lift rails for smooth elevation & repair
+          this._setCarHazardState(car, false);
+          car.dockedOnLift = true;
+          car.mesh.position.set(0, 0, 0);
+          car.mesh.rotation.y = Math.PI;
+          bay.lift.add(car.mesh);
+          bay.carWorldX = bay.xPos;
+          bay.carWorldY = bay.lift.position.y;
+          bay.carWorldZ = bay.zPos;
+          bay.carYaw = Math.PI;
+          bay.carZ = 0;
           bay.state = 'repairing';
           this._updateBayBeacon(bay);
           this._rebuildInteractiveParts();
         }
       } else if (bay.state === 'repairing') {
         bay.lift.position.y += (0.95 - bay.lift.position.y) * liftEase;
+        bay.carWorldX = bay.xPos;
+        bay.carWorldY = bay.lift.position.y;
+        bay.carWorldZ = bay.zPos;
+        bay.carYaw = Math.PI;
+        // Crashed vehicles with unfixed engines emit light lingering hood smoke on the lift until repaired
+        if (car.isCrashed && car.hasEngineDamage) {
+          car.smokeTimer -= dt;
+          if (car.smokeTimer <= 0) {
+            car.smokeTimer = 0.24 + Math.random() * 0.12;
+            this._spawnSmokePuff(
+              bay.xPos + (Math.random() - 0.5) * 0.35,
+              bay.lift.position.y + car.hoodLocal.y + 0.12,
+              bay.zPos - car.hoodLocal.z
+            );
+          }
+        }
       } else if (bay.state === 'exiting') {
         if (bay.lift.position.y > 0.22) {
           bay.lift.position.y += (0.2 - bay.lift.position.y) * liftDownEase;
+          bay.carWorldY = bay.lift.position.y;
         } else {
           bay.lift.position.y = 0.2;
-          bay.carZ += dt * 14;
-          bay.car.mesh.position.z = bay.carZ;
-          if (bay.carZ > 15) {
-            this._spawnCarInBay(bay);
+          if (!car.exitingDetached) {
+            car.exitingDetached = true;
+            car.dockedOnLift = false;
+            this.scene.add(car.mesh);
+            bay.carWorldX = bay.xPos;
+            bay.carWorldY = 0.2;
+            bay.carWorldZ = bay.zPos;
+            bay.carYaw = Math.PI;
+            bay.carZ = 0;
+            car.mesh.position.set(bay.carWorldX, bay.carWorldY, bay.carWorldZ);
+            car.mesh.rotation.y = Math.PI;
+            this._setCarReverseState(car, true);
+          }
+
+          // Smooth straight reverse out of the garage bay onto the forecourt driveway
+          bay.carWorldZ += dt * 11.2;
+          bay.carWorldY = this._carRoadYForZ(bay.carWorldZ);
+          bay.carZ = bay.carWorldZ - bay.zPos;
+          car.mesh.position.set(bay.carWorldX, bay.carWorldY, bay.carWorldZ);
+          car.mesh.rotation.y = Math.PI;
+
+          // Once clear of the garage doorway apron, hand off to departing city traffic & summon next customer
+          if (bay.carWorldZ >= 17.5) {
+            this._handoffDepartingCar(bay);
           }
         }
       }
     }
 
+    this._updateDepartingCars(dt);
     this._syncDynamicColliders();
 
     if (this.screenMode === 'PLAYING') this._updateWorkers(dt, elapsed);
     if (this.screenMode !== 'PLAYING') return;
 
-    // If standing on a moving lift or car, carry the player smoothly with it
-    if (this.player.ridingCollider && this.player.ridingCollider.active) {
-      this.player.pos.x += this.player.ridingCollider.dx;
-      this.player.pos.y += this.player.ridingCollider.dy;
-      this.player.pos.z += this.player.ridingCollider.dz;
+    if (this.player.seatCooldown > 0) {
+      this.player.seatCooldown = Math.max(0, this.player.seatCooldown - dt);
     }
 
-    if ((this.touchInput.jumpHeld || this.keys['Space']) && this.player.grounded) {
-      this._triggerJump();
+    const ridingFerris = !!(this.player.ridingFerris && this.cityWorld);
+    if (ridingFerris) {
+      if (this.touchInput.jumpHeld || this.keys['Space']) {
+        this._exitFerrisWheel();
+      } else {
+        this.cityWorld.getGondolaSeatWorldPos(this.player.ridingFerris.gondolaIndex, this.player.pos);
+        this.player.yaw = this.cityWorld.getFerrisYaw();
+        this.avatarGroup.position.copy(this.player.pos);
+        this.avatarGroup.rotation.y = this.player.yaw;
+        // Relaxed seated riding pose inside the panoramic gondola
+        this.leftLegPivot.rotation.x = -1.22;
+        this.rightLegPivot.rotation.x = -1.22;
+        this.leftArmPivot.rotation.x = -0.35;
+        this.rightArmPivot.rotation.x = -0.35;
+      }
     }
 
-    let fwd = this.upgradeOpen ? 0 : this.touchInput.moveZ;
-    let str = this.upgradeOpen ? 0 : this.touchInput.moveX;
-    if (!this.upgradeOpen && (this.keys['KeyW'] || this.keys['ArrowUp'])) fwd += 1;
-    if (!this.upgradeOpen && (this.keys['KeyS'] || this.keys['ArrowDown'])) fwd -= 1;
-    if (!this.upgradeOpen && (this.keys['KeyA'] || this.keys['ArrowLeft'])) str -= 1;
-    if (!this.upgradeOpen && (this.keys['KeyD'] || this.keys['ArrowRight'])) str += 1;
+    if (!this.player.ridingFerris && this.player.sittingSeat) {
+      const seat = this.player.sittingSeat;
+      if (this.player.sitLockTimer > 0) {
+        this.player.sitLockTimer = Math.max(0, this.player.sitLockTimer - dt);
+      }
 
-    const mag = Math.hypot(fwd, str);
-    if (mag > 1) {
-      fwd /= mag;
-      str /= mag;
+      const moveIntent = !this.upgradeOpen && (
+        Math.abs(this.touchInput.moveX) > 0.25 ||
+        Math.abs(this.touchInput.moveZ) > 0.25 ||
+        this.keys['KeyW'] || this.keys['ArrowUp'] ||
+        this.keys['KeyS'] || this.keys['ArrowDown'] ||
+        this.keys['KeyA'] || this.keys['ArrowLeft'] ||
+        this.keys['KeyD'] || this.keys['ArrowRight']
+      );
+
+      if (this.touchInput.jumpHeld || this.keys['Space']) {
+        this._standUpFromChair(true);
+      } else if (this.player.sitLockTimer <= 0 && moveIntent) {
+        this._standUpFromChair(false);
+      } else {
+        const sinY = Math.sin(seat.yaw);
+        const cosY = Math.cos(seat.yaw);
+        this.player.pos.set(
+          seat.x + sinY * 0.08,
+          seat.seatY - 1.07 * this.player.modelScale,
+          seat.z + cosY * 0.08
+        );
+        this.player.yaw = seat.yaw;
+        this.avatarGroup.position.copy(this.player.pos);
+        this.avatarGroup.rotation.y = seat.yaw;
+        // Relaxed seated pose on city chair/bench
+        const idleWave = Math.sin(elapsed * 1.6) * 0.04;
+        this.leftLegPivot.rotation.x = -1.36;
+        this.rightLegPivot.rotation.x = -1.36;
+        this.leftArmPivot.rotation.x = -0.32 + idleWave;
+        this.rightArmPivot.rotation.x = -0.32 - idleWave;
+      }
     }
 
-    const sinY = Math.sin(this.cam.curYaw);
-    const cosY = Math.cos(this.cam.curYaw);
-    const mx = -sinY * fwd + cosY * str;
-    const mz = -cosY * fwd - sinY * str;
-    const speedFactor = Math.min(1, Math.hypot(mx, mz));
-    const sprinting = speedFactor > 0.2 && (this.keys['ShiftLeft'] || this.keys['ShiftRight']);
-    const moveSpeed = this.player.walkSpeed * (sprinting ? this.player.sprintMult : 1.0);
+    if (!this.player.ridingFerris && !this.player.sittingSeat) {
+      // If standing on a moving lift or car, carry the player smoothly with it
+      if (this.player.ridingCollider && this.player.ridingCollider.active) {
+        this.player.pos.x += this.player.ridingCollider.dx;
+        this.player.pos.y += this.player.ridingCollider.dy;
+        this.player.pos.z += this.player.ridingCollider.dz;
+      }
 
-    const prevY = this.player.pos.y;
-    if (speedFactor > 0.01) {
-      this.player.pos.x += mx * moveSpeed * dt;
-      this.player.pos.z += mz * moveSpeed * dt;
-      this.player.targetYaw = Math.atan2(mx, mz);
-      this.player.walkCycle += dt * (sprinting ? 17 : 13) * speedFactor;
-    } else {
-      this.player.walkCycle = 0;
+      if ((this.touchInput.jumpHeld || this.keys['Space']) && this.player.grounded) {
+        this._triggerJump();
+      }
+
+      let fwd = this.upgradeOpen ? 0 : this.touchInput.moveZ;
+      let str = this.upgradeOpen ? 0 : this.touchInput.moveX;
+      if (!this.upgradeOpen && (this.keys['KeyW'] || this.keys['ArrowUp'])) fwd += 1;
+      if (!this.upgradeOpen && (this.keys['KeyS'] || this.keys['ArrowDown'])) fwd -= 1;
+      if (!this.upgradeOpen && (this.keys['KeyA'] || this.keys['ArrowLeft'])) str -= 1;
+      if (!this.upgradeOpen && (this.keys['KeyD'] || this.keys['ArrowRight'])) str += 1;
+
+      const mag = Math.hypot(fwd, str);
+      if (mag > 1) {
+        fwd /= mag;
+        str /= mag;
+      }
+
+      const sinY = Math.sin(this.cam.curYaw);
+      const cosY = Math.cos(this.cam.curYaw);
+      const mx = -sinY * fwd + cosY * str;
+      const mz = -cosY * fwd - sinY * str;
+      const speedFactor = Math.min(1, Math.hypot(mx, mz));
+      const sprinting = speedFactor > 0.2 && (this.keys['ShiftLeft'] || this.keys['ShiftRight']);
+      const moveSpeed = this.player.walkSpeed * (sprinting ? this.player.sprintMult : 1.0);
+
+      const prevY = this.player.pos.y;
+      if (speedFactor > 0.01) {
+        this.player.pos.x += mx * moveSpeed * dt;
+        this.player.pos.z += mz * moveSpeed * dt;
+        this.player.targetYaw = Math.atan2(mx, mz);
+        this.player.walkCycle += dt * (sprinting ? 17 : 13) * speedFactor;
+      } else {
+        this.player.walkCycle = 0;
+      }
+
+      // Smooth shortest-arc character rotation
+      let dYaw = this.player.targetYaw - this.player.yaw;
+      dYaw = Math.atan2(Math.sin(dYaw), Math.cos(dYaw));
+      this.player.yaw += dYaw * (1 - Math.exp(-16 * dt));
+
+      // Smooth FOV boost while sprinting (anchored to configured base FOV)
+      const baseFov = this.settings.fov || 60;
+      const targetFov = sprinting ? Math.min(92, baseFov + 4.0) : baseFov;
+      if (Math.abs(this.cam.fov - targetFov) > 0.05) {
+        this.cam.fov += (targetFov - this.cam.fov) * (1 - Math.exp(-9 * dt));
+        this.camera.fov = this.cam.fov;
+        this.camera.updateProjectionMatrix();
+      }
+
+      this.player.vel.y -= 38 * dt;
+      this.player.pos.y += this.player.vel.y * dt;
+
+      // Resolve full 3D collision against every static & dynamic object in the garage & city
+      this._resolvePlayerCollision(prevY);
+
+      // Sit automatically when jumping over an open city chair/bench or walking very close to it
+      if (this.cityWorld && this.player.seatCooldown <= 0) {
+        const openSeat = this.cityWorld.findOpenSeatForPlayer(this.player.pos, this.player.vel.y, this.player.grounded);
+        if (openSeat) {
+          this._sitOnChair(openSeat);
+        }
+      }
+
+      if (!this.player.sittingSeat) {
+        this.avatarGroup.position.copy(this.player.pos);
+        this.avatarGroup.rotation.y = this.player.yaw;
+        const swing = speedFactor > 0.01 && this.player.grounded ? Math.sin(this.player.walkCycle) * 0.75 * speedFactor : 0;
+        this.leftLegPivot.rotation.x = swing;
+        this.rightLegPivot.rotation.x = -swing;
+        this.leftArmPivot.rotation.x = !this.player.grounded ? -2.2 : -swing * 0.85;
+        this.rightArmPivot.rotation.x += ((!this.player.grounded ? -2.2 : swing * 0.85) - this.rightArmPivot.rotation.x) * (1 - Math.exp(-14 * dt));
+      }
     }
 
-    // Smooth shortest-arc character rotation
-    let dYaw = this.player.targetYaw - this.player.yaw;
-    dYaw = Math.atan2(Math.sin(dYaw), Math.cos(dYaw));
-    this.player.yaw += dYaw * (1 - Math.exp(-16 * dt));
-
-    // Smooth FOV boost while sprinting
-    const targetFov = sprinting ? 55.5 : 52;
-    if (Math.abs(this.cam.fov - targetFov) > 0.05) {
-      this.cam.fov += (targetFov - this.cam.fov) * (1 - Math.exp(-9 * dt));
-      this.camera.fov = this.cam.fov;
-      this.camera.updateProjectionMatrix();
-    }
-
-    this.player.vel.y -= 38 * dt;
-    this.player.pos.y += this.player.vel.y * dt;
-
-    // Resolve full 3D collision against every static & dynamic object in the garage
-    this._resolvePlayerCollision(prevY);
-
-    this.avatarGroup.position.copy(this.player.pos);
-    this.avatarGroup.rotation.y = this.player.yaw;
-    const swing = speedFactor > 0.01 && this.player.grounded ? Math.sin(this.player.walkCycle) * 0.75 * speedFactor : 0;
-    this.leftLegPivot.rotation.x = swing;
-    this.rightLegPivot.rotation.x = -swing;
-    this.leftArmPivot.rotation.x = !this.player.grounded ? -2.2 : -swing * 0.85;
-    this.rightArmPivot.rotation.x += ((!this.player.grounded ? -2.2 : swing * 0.85) - this.rightArmPivot.rotation.x) * (1 - Math.exp(-14 * dt));
-
-    // Find nearest unlocked bay
+    // Find nearest unlocked bay (disabled while riding Ferris wheel or sitting on a city chair)
     let closest = null;
-    let bestDist = 42;
-    for (let i = 0; i < this.bays.length; i++) {
-      const b = this.bays[i];
-      if (!b.unlocked || !b.car) continue;
-      const dx = this.player.pos.x - b.xPos;
-      const dz = this.player.pos.z - b.zPos;
-      const dSq = dx * dx + dz * dz;
-      if (dSq < bestDist) {
-        bestDist = dSq;
-        closest = b;
+    if (!this.player.ridingFerris && !this.player.sittingSeat) {
+      let bestDist = 42;
+      for (let i = 0; i < this.bays.length; i++) {
+        const b = this.bays[i];
+        if (!b.unlocked || !b.car) continue;
+        const dx = this.player.pos.x - b.xPos;
+        const dz = this.player.pos.z - b.zPos;
+        const dSq = dx * dx + dz * dz;
+        if (dSq < bestDist) {
+          bestDist = dSq;
+          closest = b;
+        }
       }
     }
     this.nearestBay = closest;
 
-    const nearKiosk = !!(this.kiosk && Math.hypot(this.player.pos.x - this.kiosk.x, this.player.pos.z - this.kiosk.z) < 4.8);
+    const nearKiosk = !this.player.ridingFerris && !this.player.sittingSeat && !!(this.kiosk && Math.hypot(this.player.pos.x - this.kiosk.x, this.player.pos.z - this.kiosk.z) < 4.8);
     this.nearKiosk = nearKiosk;
     if (this.kiosk && this.kiosk.ringMat) {
       const targetOp = nearKiosk ? 0.82 : 0.28;
@@ -3125,30 +4989,45 @@ class CarRepairTycoonGame {
 
     // Dirty-checked HUD sync (only touches DOM when state actually changes)
     const H = this._hudCache;
-    const showRepair = !!(closest && closest.car);
+    const isRiding = !!this.player.ridingFerris;
+    const isSitting = !!this.player.sittingSeat;
+    const showRepair = !isRiding && !isSitting && !!(closest && closest.car && closest.state === 'repairing');
+    const approachingBay = !isRiding && !isSitting && !showRepair && closest && closest.car && closest.state === 'entering' ? closest : null;
 
     if (showRepair !== H.repairVisible) {
       this.dom['repair-hud'].classList.toggle('hidden', !showRepair);
       H.repairVisible = showRepair;
     }
 
-    const showContext = !showRepair && (nearKiosk || !this.isMobile);
+    const showContext = !showRepair && (isRiding || isSitting || nearKiosk || !!approachingBay || !this.isMobile);
     if (showContext !== H.contextVisible) {
       this.dom['context-bar'].classList.toggle('hidden', !showContext);
       H.contextVisible = showContext;
     }
 
     if (showContext) {
-      const nextStatus = nearKiosk
-        ? 'Upgrade Terminal · Expand bays & hire crew'
-        : 'Walk near a car or click damaged parts to repair';
+      const nextStatus = isRiding
+        ? 'Starlight Wheel · Press Space to exit'
+        : (isSitting
+          ? `${this.player.sittingSeat.label} · Press Space or move to stand`
+          : (nearKiosk
+            ? 'Upgrade Terminal · Expand bays & hire crew'
+            : (approachingBay
+              ? `Bay ${approachingBay.index + 1} · ${approachingBay.car.spec.name} arriving from Main Blvd...`
+              : 'Walk near a car, explore the city, sit on chairs, or click Starlight Wheel')));
       if (nextStatus !== H.statusText) {
         this.dom['hud-bay-status'].textContent = nextStatus;
         H.statusText = nextStatus;
       }
-      if (nearKiosk !== H.nearKiosk) {
-        this.dom['btn-context-open'].classList.toggle('hidden', !nearKiosk);
-        H.nearKiosk = nearKiosk;
+      const btnVisible = isRiding || isSitting || nearKiosk;
+      const btnText = isRiding ? 'Exit (Space)' : (isSitting ? 'Stand Up (Space)' : 'Open (E)');
+      if (btnVisible !== H.contextBtnVisible) {
+        this.dom['btn-context-open'].classList.toggle('hidden', !btnVisible);
+        H.contextBtnVisible = btnVisible;
+      }
+      if (btnText !== H.contextBtnText) {
+        this.dom['btn-context-open'].textContent = btnText;
+        H.contextBtnText = btnText;
       }
     }
 
@@ -3164,12 +5043,34 @@ class CarRepairTycoonGame {
         if (p.fixed) partsMask |= (1 << i);
       }
       const pct = total > 0 ? Math.round(((total - rem) / total) * 100) : 100;
-      const carKey = `${closest.index}:${car.spec.id}:${car.reward}:${closest.state}`;
+      const carKey = `${closest.index}:${car.uid}:${car.spec.id}:${car.reward}:${closest.state}`;
 
       if (carKey !== H.carKey) {
         this.dom['hud-car-name'].textContent = `Bay ${closest.index + 1} · ${car.spec.name}`;
         this.dom['hud-car-reward'].textContent = `+$${car.reward.toLocaleString()}`;
+        if (this.dom['hud-crash-tag']) {
+          this.dom['hud-crash-tag'].classList.toggle('hidden', !car.isCrashed);
+        }
+        // Rebuild repair part buttons dynamically for this specific car's damaged parts
+        const row = this.dom['hud-parts-row'];
+        if (row) {
+          row.style.gridTemplateColumns = `repeat(${Math.max(1, car.parts.length)}, 1fr)`;
+          row.textContent = '';
+          const segs = [];
+          for (let i = 0; i < car.parts.length; i++) {
+            const p = car.parts[i];
+            const btn = document.createElement('button');
+            btn.className = p.fixed ? 'part-seg fixed' : 'part-seg';
+            btn.dataset.part = p.id;
+            btn.type = 'button';
+            btn.textContent = p.short || p.name;
+            row.appendChild(btn);
+            segs.push(btn);
+          }
+          this.dom.partSegs = segs;
+        }
         H.carKey = carKey;
+        H.partsMask = partsMask;
       }
       if (pct !== H.pct) {
         this.dom['hud-car-bar'].style.transform = `scaleX(${(pct / 100).toFixed(3)})`;
@@ -3237,13 +5138,14 @@ class CarRepairTycoonGame {
         const maxLevels = {
           wrench_upg: 10,
           ai_mech: 5,
+          worker_agility: 10,
           unlock_bay2: 1,
           unlock_bay3: 1,
           vip_showroom: 8
         };
         const mergedUpgrades = { ...this.state.upgrades, ...(parsed.upgrades || {}) };
         for (const [k, maxLvl] of Object.entries(maxLevels)) {
-          const minLvl = (k === 'wrench_upg' || k === 'vip_showroom') ? 1 : 0;
+          const minLvl = (k === 'wrench_upg' || k === 'vip_showroom' || k === 'worker_agility') ? 1 : 0;
           const val = Number(mergedUpgrades[k]);
           mergedUpgrades[k] = Number.isFinite(val) ? Math.max(minLvl, Math.min(maxLvl, Math.floor(val))) : minLvl;
         }
@@ -3297,6 +5199,7 @@ class CarRepairTycoonGame {
     const dt = Math.min(this.clock.getDelta(), 0.08);
     const elapsed = this.clock.getElapsedTime();
 
+    if (this.cityWorld) this.cityWorld.update(dt, elapsed);
     this._updateSimulation(dt, elapsed);
 
     let dirty = false;
@@ -3322,6 +5225,7 @@ class CarRepairTycoonGame {
       dirty = true;
     }
     if (dirty && this.instancedParticles) this.instancedParticles.instanceMatrix.needsUpdate = true;
+    this._updateSmokePool(dt);
 
     if (this.screenMode === 'MENU') {
       this.camera.position.set(
@@ -3337,13 +5241,13 @@ class CarRepairTycoonGame {
       this.cam.curPitch += (this.cam.pitch - this.cam.curPitch) * camDamp;
       this.cam.curDist += (this.cam.distance - this.cam.curDist) * camDamp;
       this.cam.targetX += (this.player.pos.x - this.cam.targetX) * tgtDamp;
-      this.cam.targetY += (this.player.pos.y + 2.8 - this.cam.targetY) * tgtDamp;
+      this.cam.targetY += (this.player.pos.y + 1.85 - this.cam.targetY) * tgtDamp;
       this.cam.targetZ += (this.player.pos.z - this.cam.targetZ) * tgtDamp;
 
       const hDist = Math.cos(this.cam.curPitch) * this.cam.curDist;
       const vDist = Math.sin(this.cam.curPitch) * this.cam.curDist;
       const desiredX = this.cam.targetX + Math.sin(this.cam.curYaw) * hDist;
-      const desiredY = Math.max(0.85, this.cam.targetY + vDist);
+      const desiredY = Math.max(0.65, this.cam.targetY + vDist);
       const desiredZ = this.cam.targetZ + Math.cos(this.cam.curYaw) * hDist;
       this._clampCameraToGarage(this.cam.targetX, this.cam.targetY, this.cam.targetZ, desiredX, desiredY, desiredZ);
       this.camera.lookAt(this.cam.targetX, this.cam.targetY, this.cam.targetZ);

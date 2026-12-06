@@ -120,15 +120,16 @@ class ResourceLoader {
             tex.wrapS = THREE.RepeatWrapping;
             tex.wrapT = THREE.RepeatWrapping;
             tex.repeat.set(rx, ry);
-            const isPixelArt = file.includes('32x32');
-            if (isPixelArt) {
+            const isFaceSprite = key === 'face' || key.startsWith('face_');
+            if (isFaceSprite) {
               tex.magFilter = THREE.NearestFilter;
               tex.minFilter = THREE.NearestFilter;
               tex.generateMipmaps = false;
             } else {
-              tex.generateMipmaps = true;
+              tex.magFilter = THREE.NearestFilter;
               tex.minFilter = THREE.LinearMipmapLinearFilter;
-              tex.anisotropy = Math.min(4, maxAnisotropy);
+              tex.generateMipmaps = true;
+              tex.anisotropy = Math.max(1, maxAnisotropy);
             }
             finish(tex, `Loaded texture: ${file}`);
           },
@@ -312,6 +313,7 @@ class ResourceLoader {
       pads: [
         { id: 'wrench_upg', name: 'Titanium Impact Wrench', baseCost: 150, scale: 1.65, max: 10, x: -13, z: 5, color: '#f59e0b' },
         { id: 'ai_mech', name: 'Hire Worker', baseCost: 300, scale: 1.85, max: 5, x: -13, z: -1, color: '#38bdf8' },
+        { id: 'worker_agility', name: 'Crew Agility & Turbo Tools', baseCost: 350, scale: 1.72, max: 10, x: -13, z: -4, color: '#06b6d4' },
         { id: 'unlock_bay2', name: 'Unlock Repair Bay #2', baseCost: 650, scale: 2.5, max: 1, x: -13, z: -7, color: '#22c55e' },
         { id: 'unlock_bay3', name: 'Unlock Repair Bay #3', baseCost: 1400, scale: 2.5, max: 1, x: -13, z: -13, color: '#a855f7' },
         { id: 'vip_showroom', name: 'VIP Dealership Boost', baseCost: 500, scale: 1.8, max: 8, x: -19, z: -4, color: '#ec4899' }

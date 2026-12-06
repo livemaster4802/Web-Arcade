@@ -102,6 +102,46 @@
 
       <div class="settings-section">
         <div class="settings-label-row">
+          <label>Anti-Aliasing (AA)</label>
+          <span id="set-aa-hint" class="muted-meta mono">MSAA</span>
+        </div>
+        <div class="segmented" id="antialias-group">
+          <button data-val="OFF" type="button">Off</button>
+          <button data-val="MSAA" type="button">MSAA</button>
+          <button data-val="SSAA" type="button">Ultra SSAA</button>
+        </div>
+      </div>
+
+      <div class="settings-section">
+        <div class="settings-label-row">
+          <label>Anisotropic Filtering</label>
+          <span id="set-aniso-hint" class="muted-meta mono">4x</span>
+        </div>
+        <div class="segmented" id="anisotropy-group">
+          <button data-val="1" type="button">1x</button>
+          <button data-val="2" type="button">2x</button>
+          <button data-val="4" type="button">4x</button>
+          <button data-val="8" type="button">8x</button>
+          <button data-val="16" type="button">16x</button>
+        </div>
+      </div>
+
+      <div class="settings-section">
+        <div class="settings-label-row">
+          <label>Day / Night Cycle</label>
+          <span id="set-time-hint" class="muted-meta mono">Auto</span>
+        </div>
+        <div class="segmented" id="time-of-day-group">
+          <button data-val="AUTO" type="button">Auto</button>
+          <button data-val="DAWN" type="button">Dawn</button>
+          <button data-val="DAY" type="button">Day</button>
+          <button data-val="SUNSET" type="button">Sunset</button>
+          <button data-val="NIGHT" type="button">Night</button>
+        </div>
+      </div>
+
+      <div class="settings-section">
+        <div class="settings-label-row">
           <label>Touch Controls</label>
         </div>
         <div class="segmented" id="touch-mode-group">
@@ -129,6 +169,14 @@
           <span id="set-cam-sens-label" class="muted-meta mono">1.0x</span>
         </div>
         <input type="range" id="set-cam-sens" min="50" max="180" value="100" class="compact-slider" />
+      </div>
+
+      <div class="settings-section">
+        <div class="settings-label-row">
+          <label for="set-fov">Camera FOV</label>
+          <span id="set-fov-label" class="muted-meta mono">60°</span>
+        </div>
+        <input type="range" id="set-fov" min="45" max="85" value="60" class="compact-slider" />
       </div>
 
       <button id="btn-settings-done" class="action-btn primary">Done</button>
@@ -174,6 +222,10 @@
         <span class="stat-lbl">Fixed</span>
         <strong id="ui-fixed" class="mono">0</strong>
       </div>
+      <span class="stat-div" aria-hidden="true"></span>
+      <div class="stat-item">
+        <span id="hud-clock" class="mono perf-val">☀ 10:12 AM</span>
+      </div>
       <span class="stat-div perf-only" aria-hidden="true"></span>
       <div class="stat-item perf-only">
         <span id="hud-perf" class="mono perf-val">60 FPS</span>
@@ -195,6 +247,7 @@
     <div class="repair-header">
       <div class="repair-title-wrap">
         <strong id="hud-car-name">Bay 1 · Metro Block Sedan</strong>
+        <span id="hud-crash-tag" class="crash-tag hidden">CRASHED</span>
         <span id="hud-combo" class="combo-tag mono hidden">x1.5</span>
       </div>
       <span id="hud-car-reward" class="repair-reward mono">+$280</span>
@@ -263,8 +316,6 @@
           </div>
         </div>
       </div>
-
-      <button id="btn-save-avatar" class="action-btn primary">Apply Outfit</button>
     </div>
   </div>
 
@@ -289,6 +340,7 @@
   <div id="toast-container"></div>
 
   <script src="js/resourceLoader.js"></script>
+  <script src="js/cityWorld.js"></script>
   <script src="js/game.js"></script>
 </body>
 </html>
